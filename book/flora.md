@@ -34,7 +34,7 @@ A flora is a WebAssembly component, typically written in Rust. Bloom includes th
 > - Criterion `blossom` [test]: Give a kind a rule that produces declarations of two other kinds. Apply the rule to two inputs with different contents and check the resulting kinds and contents against the expected declarations for each input.
 > - Criterion `coexisting-forms` [test]: Let A blossom into B and C, and B into D. After both rules have run, inspect the same program and find all four declarations with their respective kinds and contents.
 > - Criterion `fixed-point` [test]: Start with A alone and rules under which A yields B and B yields C. Run blossoming to completion and check that the declaration set is exactly A, B, and C. Run it again on that set and check that the set stays the same.
-> - Criterion `synthetic-declaration` [test]: Have A blossom directly into a B declaration constructed without source text or a parse. Analyze B and run its criterion through the returned handle.
+> - Criterion `synthetic-declaration` [test]: Have A supply B’s kind path and a synthesized input tree without authored source text. Obtain a handle to B from the host, inspect B, and run its criterion on that instance.
 > - Criterion `child-addresses` [test]: Have a source declaration blossom into two products with distinct components, including an anonymous product without source text. Resolve both child paths. Blossom one child again and resolve its dotted descendant path. Repeating expansion preserves these addresses and adds no duplicate nodes.
 > - Criterion `child-collision` [test]: Return two products with the same component beneath one parent and report an address collision; allow the same component beneath distinct parents.
 > - Criterion `optional-rule` [test]: Load a flora that supplies a kind with no blossom rule and parse a declaration of that kind.
@@ -125,7 +125,7 @@ A **context** describes the place where declarations appear and what they constr
 
 Context identifiers include the defining flora and a local name. The definition is shared across uses; the values belong to a particular instantiation. These declaration contexts are distinct from the host's `check-context`, which provides inspection and agent operations during assessment.
 
-Parsing an embedded declaration selects its kind and produces its parse tree without constructing the declaration. The enclosing declaration receives that selected parse and instantiates the child when creating its buds, supplying its parent identity and the values required by the list's context. Thus grammar composition determines which kinds are eligible, while the enclosing declaration determines what its children constrain.
+Parsing an embedded declaration selects its kind and produces its parse tree without constructing the declaration. The enclosing declaration passes the selected kind path and subtree to the host with its parent identity and the values required by the list’s context. The host instantiates the child and returns a shared declaration handle for the parent’s buds. Thus grammar composition determines which kinds are eligible, while the enclosing declaration determines what its children constrain.
 
 ## Item lists
 

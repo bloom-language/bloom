@@ -20,6 +20,8 @@ jobs:
         run: |
           cargo +stable install anchor-book --version '=0.1.1' --locked
           cargo +stable install mdbook --version '=0.5.4' --locked
+          cargo +stable install mdbook-mermaid --version '=0.17.1' --locked
+          mdbook-mermaid install .
       - name: Check book structure
         run: anchorbook check --config anchorbook.toml
       - name: Build book

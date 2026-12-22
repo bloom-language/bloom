@@ -29,7 +29,7 @@
 > Source: The Bloom design choice that blossoming is an optional capability of a kind.
 
 > **`R-cross-flora-contexts`**: **Flora authors can open a grammar context to declarations from other flora**
-> Statement: A flora author can describe which kinds fit an item list by selecting one context; kinds may advertise several contexts. A context describes where declarations appear and what they constrain, including the values their enclosing declaration supplies when instantiating them from selected parses. Another flora can contribute a matching kind without an edit to the enclosing grammar. Authors can write quoted intent in every item list regardless of its selected context.
+> Statement: A flora author can describe which kinds fit an item list by selecting one context; kinds may advertise several contexts. A context describes where declarations appear and what they constrain, including the values their enclosing declaration supplies when instantiating them from selected parses. Another flora can contribute a matching kind without an edit to the enclosing grammar. The enclosing flora supplies the child’s kind path and input tree to the host. The host invokes the owning component, retains the resulting declaration, and returns a host declaration handle usable across flora. Authors can write quoted intent in every item list regardless of its selected context.
 > Source: The design of `paragraphs[#context]` as a context shared across flora.
 
 > **`R-verification-graph`**: **Bloom programs can be verified through trust-but-verify**

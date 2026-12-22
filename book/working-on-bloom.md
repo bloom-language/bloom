@@ -17,6 +17,8 @@ From the repository root, install the Book tools and run the checks:
 ```sh
 cargo install anchor-book --version '=0.1.1' --locked
 cargo install mdbook --version '=0.5.4' --locked
+cargo install mdbook-mermaid --version '=0.17.1' --locked
+mdbook-mermaid install .
 anchorbook check --config anchorbook.toml
 mdbook build
 ```

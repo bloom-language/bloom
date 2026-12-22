@@ -77,7 +77,7 @@ The enclosing grammar supplies punctuation such as braces. The SDK lowers this c
 
 Bloom determines paragraph extents with its independent cover grammar before dispatching to kind grammars; explicit sections use their fenced extent. Kind lexical controls do not redefine those boundaries. Bloom requires exactly one applicable kind for each declaration, independently of precedence inside a kind's grammar.
 
-The selected parse includes the kind and parse tree for each embedded declaration, without instantiating it. The enclosing declaration constructs those children as buds and supplies the selected context and its values. For example, it supplies the enclosing function identity to a child admitted in a function-body context. The SDK preserves the flora-qualified `ContextId`, including when the child kind comes from another flora.
+The selected parse includes the kind and parse tree for each embedded declaration, without instantiating it. The enclosing declaration calls the host through `BloomContext` with the selected kind path, subtree, parent identity, context, and values. It retains the returned host declaration handle for its buds. For example, it supplies the enclosing function identity to a child admitted in a function-body context. The SDK preserves the flora-qualified `ContextId`, including when the child kind comes from another flora.
 
 `ParsedJson` still wraps the WIT parse snapshot in this draft. Typed parse traversal and the snapshot schema remain open; the SDK must preserve the selected input when it offers a more convenient representation.
 
@@ -116,7 +116,7 @@ trait Declaration {
     fn outgoing_links(&self, bloom: &BloomContext) -> Result<Vec<Link>, Error>;
     fn incoming_links(&self, bloom: &BloomContext) -> Result<Vec<Link>, Error>;
     fn criteria(&self) -> Vec<Arc<dyn Criterion>>;
-    fn buds(&self, bloom: &BloomContext) -> Result<Vec<Bud>, Error>;
+    fn buds(&self, bloom: &BloomContext) -> Result<Vec<HostDeclaration>, Error>;
     fn validate_incoming_link(
         &self, link: &Link, context: &CheckContext,
     ) -> Result<(), Error>;
@@ -128,7 +128,7 @@ The two link methods contribute edges; they do not return all edges in the assem
 
 The documentation declaration validates whether a source is an acceptable document. That admits the association; the exactly-one-document rule belongs to a criterion so it can consider the complete incoming set. Successful link validation does not establish satisfaction.
 
-`criteria()` exposes the declaration's criterion objects. A criterion can retain shared declaration state and its own host-issued identity. Repeated exposure of the same criterion must not accidentally allocate a new logical identity. `buds()` exposes authored children and generated declarations, retaining optional child address components separately from identities and display names. Internal Rust constructors can organize creation however the flora needs; they need not all go through generic `Kind::instantiate`.
+`criteria()` exposes the declaration's criterion objects. A criterion can retain shared declaration state and its own host-issued identity. Repeated exposure of the same criterion must not accidentally allocate a new logical identity. `buds()` exposes authored children and generated declarations, retaining optional child address components separately from identities and display names. For a generated child the flora builds the input tree and supplies it with the target kind path to the same host constructor. The host receives the declaration resource as the return value of the selected kind’s `instantiate` call.
 
 > **`A-rust-sdk-declaration`**: **Rust declaration operations preserve graph contributions and child objects**
 > Property: The SDK exposes the Rust declaration's identity, name, contents, incoming and outgoing contributions, criteria, and buds through the corresponding WIT operations. It preserves link metadata, child components, and the logical identities of retained objects. Link validation forwards the supplied context and its result without establishing criterion satisfaction.

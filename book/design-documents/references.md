@@ -38,13 +38,13 @@ Creating or naming outline regions belongs to trust-but-verify. The possible `{o
 
 A rule can produce an addressable child `Foo` beneath `Configuration`, then another rule can produce `Bar` beneath `Foo`. Their reference is `spec/configuration.bloom:Configuration.Foo.Bar`. Each rule supplies stable components unique beneath the parent. Components are distinct from declaration names: an anonymous declaration can still have an address assigned by its parent’s rule.
 
-The interface returns each product’s handle and optional component. Named address paths let source comments resolve to generated declarations after expansion. Repeated expansion must preserve those paths and reach the same fixed point; duplicate components beneath one parent are errors.
+The parent supplies the optional address component at instantiation. Its buds expose host handles for the products. Named address paths let source comments resolve to generated declarations after expansion. Repeated expansion must preserve those paths and reach the same fixed point; duplicate components beneath one parent are errors.
 
 ## Open questions
 
 - Authored children and list contributions use their owning declaration’s hierarchy, as do blossoms. Contribution cycles still need a policy.
 - Must every blossom have an externally usable component? If not, how does the host recognize repeated unnamed products to reach a fixed point? The optional component in the interface preserves this question; it does not define the deduplication algorithm.
-- The WIT represents node IDs as outline/fresh variants and exposes host-owned declaration views. Finalize complete-index scheduling during construction and enforce view lifetimes at the host boundary.
+- The WIT represents node IDs as outline/fresh variants and exposes host-owned declaration views. The host searches the roots and their buds. Handling a constructor that needs a complete lookup while buds are still being discovered remains open.
 - The initial option syntax uses string key/value pairs. Richer YAML values and inline attribute syntax remain outside this change.
 
 ## Resulting records

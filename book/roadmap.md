@@ -16,7 +16,7 @@ The Book defines that system in the present tense. This roadmap records the impl
 
 **Status:** Proposed
 
-**Dependencies:** Agree on an implementation scope and Rust workspace layout. Reconcile the parse snapshot schema, component ownership, and grammar composition boundary described in the design discussions. Finalize NodeId encoding and host source-inspection operations required by link validation.
+**Dependencies:** Agree on an implementation scope and Rust workspace layout. Reconcile the parse snapshot schema and grammar composition boundary described in the design discussions. Finalize NodeId encoding and host source-inspection operations required by link validation.
 
 **Design basis:** [References and links](references.md), [Parsing](parsing.md), [Core requirements](core.md), [Kinds and flora](flora.md), [Configuration and build](configuration-and-build.md), and [Component interface](component.md).
 
@@ -26,7 +26,7 @@ The Book defines that system in the present tense. This roadmap records the impl
 - [ ] Read `.bloom`, `.md`, and `.rs` sources with nearest-manifest ownership and exclusions.
 - [ ] Implement paragraph grouping, selectors, Rust comment extraction, and source mapping.
 - [ ] Resolve workspace-relative references with escapes and extract incoming links from owning outline nodes. Preserve NodeIds, options, and bodies, and invoke target-instance validation without requiring criteria to pass. Exercise both fence forms and enclosing Markdown ownership.
-- [ ] Instantiate named core requirements and representative Rust declarations through the component interface.
+- [ ] Collect host declaration handles for the authored roots discovered across configured files. Instantiate named core requirements and representative Rust declarations from their kind paths and input trees. Call each declaration through its host wrapper and check that the call reaches the component that created it.
 
 ### Completion criteria
 
@@ -66,6 +66,7 @@ Authored declaration references resolve independently of the referring file, and
 **Tasks**
 
 - [ ] Map distinct declaration and outline nodes, relationships, and criteria into the verification graph. Pass resolved incoming links to declaration checks.
+- [ ] Exercise one Rust function-body context with a flowchart child. Trace the kind path, input tree, and enclosing subject across components, then use the returned host declaration handle to inspect the flowchart.
 - [ ] Implement evidence status and explicit candidate authoring with reviewable project files.
 - [ ] Implement `bloom check`, current-subject assessment, and non-success diagnostics.
 - [ ] Demonstrate a passing persistence requirement, then remove its storage write and detect the failure.
@@ -139,7 +140,7 @@ The rendered book preserves surrounding prose and declaration content, loads sha
 
 ## Further work
 
-Self-specification implementation must cover all criteria of `A-grammar-composition`, `A-markdown-grammar`, `A-anchorbook-records`, `A-declaration-lookup`, and `A-declaration-view`, plus SDK `lookup-views`. Before implementation, settle complete-index construction scheduling, the selected-parse schema for singular and distributed children, Tree-sitter feature spellings and external-scanner integration, Markdown-block recognition by the independent cover grammar for bare declarations, and the Anchorbook evidence adapter. Preserve anchor IDs and executable obligations in a one-anchor migration pilot; verify record discovery and rendered links before mass conversion. Current tools run Anchor Book directly, not the Bloom flora runtime. No implementation evidence is recorded for these new obligations.
+Self-specification implementation must cover all criteria of `A-grammar-composition`, `A-markdown-grammar`, `A-anchorbook-records`, `A-declaration-lookup`, and `A-declaration-view`, plus SDK `lookup-views`. Before implementation, settle how constructors depending on complete project lookup can proceed during bud traversal, the selected-parse schema for singular and distributed children, Tree-sitter feature spellings and external-scanner integration, Markdown-block recognition by the independent cover grammar for bare declarations, and the Anchorbook evidence adapter. Preserve anchor IDs and executable obligations in a one-anchor migration pilot; verify record discovery and rendered links before mass conversion. Current tools run Anchor Book directly, not the Bloom flora runtime. No implementation evidence is recorded for these new obligations.
 
 
 Core flora self-specification (`A-core-flora-specification`, all criteria) remains to be scoped. Define implementation correspondence, required versus optional context-option syntax, and the precise contexts for kind bodies before implementing it. Core grammar vocabulary and Anchorbook records now have dedicated design chapters; the remaining grammar feature spellings and evidence adapter still need implementation design.
@@ -151,6 +152,6 @@ The [Rust flora SDK](integrations/rust-sdk.md) remains to be scoped into impleme
 
 These milestones focus on the introductory author workflow. Full cross-flora item-list composition (`A-itemlist-context`, including `single-tag` selection of one context, rejection of boolean context expressions, and parent-supplied context values during child instantiation), blossoming (`A-blossoming` and `A-declaration-graph` criterion `verify-every-form`), the breadth of Rust/Mermaid/WIT kind verification, and MCP/agent entry points remain to be scoped into later milestones. Their existing design obligations are retained. Parsing and presentation prototypes must not claim those areas complete from a representative example.
 
-Blossoming work also includes stable child address components and collision detection (`A-blossoming` criteria `child-addresses` and `child-collision`), source-free identities (`A-declaration-graph` criterion `distinct-identities`), product handles (`A-flora-component` criterion `blossom-products`), and reference resolution after expansion (`A-declaration-reference` criterion `blossom-path`, plus `escaping` and `invalid-target` for child paths). This remains deferred because the initial author workflow does not require expansion. Before scoping that implementation, resolve the [open questions](design-documents/references.md#open-questions) about authored nesting, externally unaddressable products, and fixed-point identity. No passing evidence is recorded for these obligations.
+Blossoming work also includes stable child address components and collision detection (`A-blossoming` criteria `child-addresses` and `child-collision`), source-free identities (`A-declaration-graph` criterion `distinct-identities`), synthesized constructor trees and host handles for generated children (`A-flora-component` criterion `blossom-products`), and reference resolution after expansion (`A-declaration-reference` criterion `blossom-path`, plus `escaping` and `invalid-target` for child paths). This remains deferred because the initial author workflow does not require expansion. Before scoping that implementation, resolve the [open questions](design-documents/references.md#open-questions) about authored nesting, externally unaddressable products, and fixed-point identity. No passing evidence is recorded for these obligations.
 
 Explicit outline-region naming and a linked-region shorthand are outside Bloom’s scope and tracked in [habeas-codicem#77](https://github.com/nikomatsakis/habeas-codicem/issues/77). Existing Markdown outline containers suffice for the link milestone.

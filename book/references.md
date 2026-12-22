@@ -26,7 +26,7 @@ A declaration reference identifies a Bloom declaration by its root declarationâ€
 > Property: `resolve-bloom-declaration-path` accepts explicit file-and-declaration references or a bare name and returns one host-owned declaration view, or an error for no match or ambiguity. `find-declarations-named` returns all declarations with that name across configured project sources, including nested buds. Results do not depend on file discovery order. See [Writing a reference](#writing-a-reference).
 > Authority: `R-declaration-links`; `R-flora-vocabulary`
 > - Criterion `unique-name` [test]: Resolve a bare name with zero, one, and two matches, including matches in different files and beneath different parents. Obtain missing, success, and ambiguity respectively without preferring the current file.
-> - Criterion `all-matches` [test]: Search a name shared by a root and a bud in different files and obtain both identities exactly once. An absent name yields an empty list. Resolve an explicit path despite another same-named declaration elsewhere.
+> - Criterion `all-matches` [test]: Search a name shared by a root in one file and a descendant of an anonymous declaration in another. Starting from the project roots, obtain both identities exactly once in either file discovery order. An absent name yields an empty list. Resolve an explicit path despite another same-named declaration elsewhere.
 > - Criterion `complete-index` [test]: Resolve an authority declared later and in a later-discovered file against the completed index. An unfinished index reports unavailability instead of a definitive missing result.
 
 ## Writing a reference

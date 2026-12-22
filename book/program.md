@@ -161,6 +161,8 @@ fn load_configuration() -> Configuration {
 
 The outer declaration still requires the Rust function and its signature. The nested declaration has a different kind: the Mermaid flora’s `flowchart`. It introduces criteria requiring the function’s behavior to follow the depicted decisions and paths. Bloom supplies the enclosing function as context, so this diagram constrains `load_configuration` even though the diagram itself is unnamed.
 
+Follow this declaration across the Rust flora, Bloom host, and Mermaid flora in the [component sequence diagram](component.md#worked-example-a-rust-function-with-a-mermaid-flowchart).
+
 ### Establishing a criterion
 
 The kind defines both the question and how to check it. Some questions, such as whether a field has type `bool`, admit direct checks. Others need **evidence** explaining how the implementation meets the stated intent, supported by references to code, tests, or other declarations.
