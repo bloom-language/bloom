@@ -15,7 +15,7 @@ End each document with **Resulting records**, listing the requirements, decision
 From the repository root, install the Book tools and run the checks:
 
 ```sh
-cargo install anchor-book --version '=0.1.1' --locked
+cargo install anchor-book --version '=0.1.3' --locked
 cargo install mdbook --version '=0.5.4' --locked
 anchorbook check --config anchorbook.toml
 mdbook build
@@ -28,7 +28,7 @@ Open `target/anchorbook/index.html` to read the rendered book. The structural ch
 The `Publish book` GitHub Actions workflow installs the same pinned tools, checks
 the Book structure, and builds it on pull requests and pushes to `main`. Successful
 builds on `main` publish `target/anchorbook` to
-[GitHub Pages](https://nikomatsakis.github.io/bloom/). The workflow can also be run
+[GitHub Pages](https://bloom-language.github.io/bloom/). The workflow can also be run
 manually on `main` from the Actions tab.
 
 In the repository's Settings → Pages, the publishing source must be **GitHub

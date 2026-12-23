@@ -47,5 +47,6 @@
 # Back matter
 
 - [Requirements](requirements.md)
+- [Explore the Anchor Graph](anchor-graph.md)
 - [Roadmap](roadmap.md)
 - [Working on Bloom](working-on-bloom.md)

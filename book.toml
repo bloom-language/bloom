@@ -12,3 +12,4 @@ create-missing = false
 command = "anchorbook md"
 config = "anchorbook.toml"
 after = ["links"]
+anchor-graph-page = "anchor-graph.md"

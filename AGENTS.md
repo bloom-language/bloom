@@ -1,5 +1,5 @@
 <!-- anchorbook:bootstrap:start v1 -->
-<!-- anchorbook:bootstrap:generated engine=0.1.1 fnv1a64=436a9409a1cc1ac0 -->
+<!-- anchorbook:bootstrap:generated engine=0.1.3 fnv1a64=436a9409a1cc1ac0 -->
 ## Anchor Book session startup
 
 At the start of a project session, run this command from the directory containing `AGENTS.md` to retrieve the working contract for `anchorbook.toml`.
