@@ -42,7 +42,7 @@ A requirement is a declaration with a name and a criterion. An intent is prose i
 
 A requirement is checked in its Bloom project. The claim can concern implementation artifacts, other declarations, or their relationships. Evidence identifies the subjects that support that claim and explains the connection. The requirement’s name identifies the obligation, not an automatically selected implementation item.
 
-For `config`, evidence could cite storage functions and a restart test. A requirement about consistency between two interface declarations could cite those declarations instead. Their existence alone does not prove the stated consistency. Ambiguous scope or insufficient evidence yields an inconclusive assessment, rather than treating an arbitrary nearby item as the subject.
+For `config`, evidence could cite storage functions and a restart test. A requirement about consistency between two interface declarations could cite those declarations instead. Their existence alone does not prove the stated consistency. When the scope is ambiguous or the evidence is insufficient, the criterion is unsatisfied and suggests how to identify the intended subject or supply the missing evidence.
 
 The core flora presents a requirement as its name and rendered Markdown. It uses no scripts or styles of its own. Evidence and verification status are separate views, described in [Verification](verification.md) and [Presenting declarations](presentation.md).
 

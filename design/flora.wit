@@ -103,7 +103,9 @@ interface declarations {
         /// Criterion is satisfied.
         satisfied(rationale),
 
-        /// Criterion is unsatisfied and the suggested changes are required.
+        /// A violation was found or the available information was insufficient.
+        /// For insufficient support, return at least one suggestion identifying
+        /// the evidence or subject information that would help establish the claim.
         unsatisfied(list<suggested-change>),
     }
 
@@ -341,8 +343,6 @@ interface inspection {
         end-byte: u64,
     }
 
-    record vocabulary-kind {
-        flora: string,
     record flora-name {
         text: string,
     }
@@ -365,6 +365,8 @@ interface inspection {
         text: string,
     }
 
+    record vocabulary-kind {
+        flora: string,
         /// Child-kind path, with identifier components; not a module resource.
         kind: list<string>,
     }
@@ -388,8 +390,6 @@ interface inspection {
         criteria: func() -> result<list<criterion-info>, lookup-error>;
     }
 
-    resource bloom-context {
-        /// Bare name: unique project-wide match. Explicit path: workspace base,
     /// Shared host handle for a live declaration implemented by any loaded flora.
     resource declaration {
         identity: func() -> fresh-id;
@@ -398,7 +398,7 @@ interface inspection {
         clone: func() -> declaration;
     }
 
-        /// or referring-file directory for ./ and ../. Missing referring-file
+    resource bloom-context {
         /// During construction the parent requests a child by kind path and tree.
         /// The host calls the selected component's kind.instantiate, retains its
         /// returned flora-declaration, and returns a host handle for that instance.
@@ -413,6 +413,8 @@ interface inspection {
             options: list<link-option>,
         ) -> result<declaration, string>;
 
+        /// Bare name: unique project-wide match. Explicit path: workspace base,
+        /// or referring-file directory for ./ and ../. Missing referring-file
         /// provenance is an error for relative references, never a guessed base.
         /// An incomplete index returns index-unavailable, not missing.
         resolve-bloom-declaration-path: func(reference: string) -> result<declaration-view, lookup-error>;

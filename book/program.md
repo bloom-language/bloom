@@ -7,10 +7,10 @@ A Bloom project brings together declarations and the artifacts they describe. Bl
 Wherever it appears, a Bloom **declaration** specifies *something* that must be true: about code, a diagram, an interface, or even another part of the specification. Declarations can constrain one another, and they need not specify every detail. Many choices can live only in the implementation.
 
 > **`A-declaration-obligations`**: **A declaration creates obligations whose satisfaction must be checked**
-> Property: Each declaration contributes the verification criteria defined by its kind. Parsing a declaration or writing evidence does not establish those criteria. Bloom reports whether checking establishes each obligation, including when it cannot reach a conclusion.
+> Property: Each declaration contributes the verification criteria defined by its kind. Parsing a declaration or writing evidence does not establish those criteria. A completed check reports each obligation as satisfied or unsatisfied. When support is insufficient, the unsatisfied result identifies evidence the author could supply.
 > Authority: `R-verification-workflow`
-> - Criterion `requirement-evidence` [test]: Discover a named requirement with no supporting evidence and report its obligation as unestablished. Author evidence and show that it is assessed before the obligation can pass. Reject evidence that merely repeats the requirement.
-> - Criterion `failed-obligation` [test]: Check a structured declaration whose implementation violates one criterion. Report that criterion and return failure even when its other criteria pass. An inconclusive assessment also prevents success.
+> - Criterion `requirement-evidence` [test]: Check a named requirement with no supporting evidence and report it as unsatisfied with a suggestion for relevant evidence. Author evidence and show that it is assessed before the obligation can pass. Reject evidence that merely repeats the requirement.
+> - Criterion `failed-obligation` [test]: Check a structured declaration whose implementation violates one criterion. Report that criterion and return failure even when its other criteria pass.
 
 > **`A-specification-latitude`**: **Declarations leave choices open within their stated constraints**
 > Property: A declaration constrains the properties it expresses according to its kind. Implementations can differ in unspecified choices while meeting the same criteria. Explicit coverage rules, such as a Rust struct accounting for every field unless it ends with `..`, remain constraints.
@@ -186,7 +186,7 @@ Then run:
 bloom check
 ```
 
-Bloom identifies the `config` requirement and reports that its satisfaction is not established. It cannot turn the sentence into a passing result just because the sentence exists.
+Bloom reports `config` as unsatisfied. For example, it could ask for a test that saves settings, restarts the application, and reads them back.
 
 Implement configuration storage, then ask Bloom to author supporting evidence:
 

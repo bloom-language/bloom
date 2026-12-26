@@ -68,7 +68,7 @@ Authored declaration references resolve independently of the referring file, and
 - [ ] Map distinct declaration and outline nodes, relationships, and criteria into the verification graph. Pass resolved incoming links to declaration checks.
 - [ ] Exercise one Rust function-body context with a flowchart child. Trace the kind path, input tree, and enclosing subject across components, then use the returned host declaration handle to inspect the flowchart.
 - [ ] Implement evidence status and explicit candidate authoring with reviewable project files.
-- [ ] Implement `bloom check`, current-subject assessment, and non-success diagnostics.
+- [ ] Implement `bloom check`, current-subject assessment, and diagnostics showing suggested changes for unsatisfied criteria. Exercise missing evidence, a demonstrated violation, and a tool failure.
 - [ ] Demonstrate a passing persistence requirement, then remove its storage write and detect the failure.
 - [ ] Resolve comment-tagged Rust structs to their Bloom declaration paths, including missing and ambiguous correspondence.
 - [ ] Demonstrate alternative representations and explicit field coverage for the Rust example.

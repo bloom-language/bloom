@@ -12,7 +12,7 @@ A specification and an artifact are not two disjoint parts of a project. A decla
 
 ## A check that fits development
 
-Authors need both a direct command and a check in their test suite. `bloom check` establishes whether obligations hold using current subjects and evidence. Evidence authoring is an explicit operation that produces material to review. Calling a check must not silently write a justification that makes itself pass.
+Authors need both a direct command and a check in their test suite. `bloom check` establishes whether obligations hold using current subjects and evidence. Evidence authoring is an explicit operation that produces material to review. Calling a check must not silently write a justification that makes itself pass. For the persistence example, a missing restart test and an implementation that loses settings can both yield an unsatisfied assessment. The suggested changes tell the author which work would help in each case: supply evidence of persistence or repair the storage behavior.
 
 The `bloom-test` crate is a small CLI launcher, rather than a second verifier embedded in every test binary. Each crate release selects an exact compatible CLI release, reuses it when available, and installs it into a managed cache otherwise. This avoids silently changing the checker when a user's global tool changes. The [Rust testing contract](../integrations/rust-testing.md) covers missing tools, offline failures, concurrent installation, and workspace project selection.
 

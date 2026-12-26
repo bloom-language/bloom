@@ -53,7 +53,7 @@
 > Source: The choice of `req config ''...''` for the introductory requirement, reusing intent delimiters instead of introducing another fence.
 
 > **`R-verification-workflow`**: **Authors can establish and revisit declaration obligations through evidence**
-> Statement: Distinguish declarations, their criteria, candidate evidence, and assessed results. Let authors review evidence files with their project, author evidence explicitly, and check its applicability to current declarations and subjects. A failed or inconclusive obligation prevents a successful program check; writing declarations or evidence alone cannot establish satisfaction.
+> Statement: Distinguish declarations, their criteria, candidate evidence, and assessed results. Let authors review evidence files with their project, author evidence explicitly, and check its applicability to current declarations and subjects. A completed assessment is satisfied or unsatisfied. Insufficient support yields an unsatisfied result with suggested changes identifying the additional information needed. Any unsatisfied criterion prevents a successful program check.
 > Source: The spec-driven development walkthrough, trust-but-verify evidence workflow, and CLI/test-suite integration.
 
 > **`R-declaration-presentation`**: **Readers can view declarations in their surrounding documents**
