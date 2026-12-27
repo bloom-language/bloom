@@ -1,6 +1,6 @@
 //! Compile a selected kind on demand. Only the loaded catalog supplies grammar
 //! rules. Requests supply text and a kind, never compiler input or file paths.
-use crate::catalog::Catalog;
+use crate::{catalog::Catalog, guest};
 use anyhow::{Context, Result, ensure};
 use axum::{Json, http::StatusCode};
 use serde::{Deserialize, Serialize};
@@ -19,22 +19,26 @@ pub struct Request {
 pub struct Parse {
     valid: bool,
     nodes: Vec<Node>,
+    declarations: Vec<guest::DeclarationInfo>,
+    construction_error: Option<String>,
 }
 
-#[derive(Serialize)]
-struct Node {
-    depth: usize,
-    kind: String,
-    field: Option<String>,
-    named: bool,
-    start: usize,
-    end: usize,
-    error: bool,
-    missing: bool,
+#[derive(Serialize, Clone)]
+pub struct Node {
+    pub context: Option<String>,
+    pub depth: usize,
+    pub kind: String,
+    pub field: Option<String>,
+    pub named: bool,
+    pub start: usize,
+    pub end: usize,
+    pub error: bool,
+    pub missing: bool,
 }
 
 pub async fn parse(
     catalog: Arc<Catalog>,
+    runtime: Arc<guest::Runtime>,
     Json(request): Json<Request>,
 ) -> Result<Json<Parse>, (StatusCode, String)> {
     if request.source.len() > 32768 {
@@ -53,10 +57,16 @@ pub async fn parse(
             .get_or_init(|| Grammar::compile(&catalog, &request.kind).map_err(|e| format!("{e:#}")))
             .as_ref()
             .map_err(|e| (StatusCode::UNPROCESSABLE_ENTITY, e.clone()))?;
-        grammar
+        let mut result = grammar
             .run(&request.source)
-            .map(Json)
-            .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))
+            .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+        if result.valid {
+            match guest::construct(runtime, request.kind, request.source, &result.nodes) {
+                Ok(items) => result.declarations = items,
+                Err(e) => result.construction_error = Some(format!("{e:#}")),
+            }
+        }
+        Ok(Json(result))
     })
     .await
     .map_err(|_| {
@@ -70,11 +80,13 @@ pub async fn parse(
 pub struct Grammar {
     language: Language,
     labels: BTreeMap<String, String>,
+    embedded: BTreeMap<String, String>,
 }
 
 impl Grammar {
     fn compile(catalog: &Catalog, root: &str) -> Result<Self> {
-        let (grammar, labels) = compose(catalog, root)?;
+        let mut embedded = BTreeMap::new();
+        let (grammar, labels) = compose(catalog, root, &mut embedded)?;
         let (name, code) = tree_sitter_generate::generate_parser_for_grammar(
             &grammar.to_string(),
             Some((0, 1, 0)),
@@ -93,7 +105,11 @@ impl Grammar {
         let language = Loader::with_parser_lib_path(dir.to_owned())
             .load_language_at_path_with_name(config)
             .context("Cannot compile parser with the local C toolchain")?;
-        Ok(Self { language, labels })
+        Ok(Self {
+            language,
+            labels,
+            embedded,
+        })
     }
 
     fn run(&self, source: &str) -> Result<Parse> {
@@ -110,6 +126,7 @@ impl Grammar {
                 .map(String::as_str)
                 .unwrap_or(n.kind());
             nodes.push(Node {
+                context: self.embedded.get(n.kind()).cloned(),
                 depth: cursor.depth() as usize,
                 kind: kind.into(),
                 field: cursor.field_name().map(String::from),
@@ -127,6 +144,8 @@ impl Grammar {
                     return Ok(Parse {
                         valid: !tree.root_node().has_error(),
                         nodes,
+                        declarations: vec![],
+                        construction_error: None,
                     });
                 }
             }
@@ -136,7 +155,11 @@ impl Grammar {
 
 // One start rule per example. Give embedded grammars separate namespaces
 // so e.g. Rust and Mermaid can both define an identifier.
-fn compose(catalog: &Catalog, root: &str) -> Result<(Value, BTreeMap<String, String>)> {
+fn compose(
+    catalog: &Catalog,
+    root: &str,
+    embedded: &mut BTreeMap<String, String>,
+) -> Result<(Value, BTreeMap<String, String>)> {
     let mut ids = vec![root.to_owned()];
     let mut labels = BTreeMap::new();
     let mut rules = serde_json::Map::new();
@@ -153,7 +176,7 @@ fn compose(catalog: &Catalog, root: &str) -> Result<(Value, BTreeMap<String, Str
             .collect();
         for (i, (key, value)) in local.iter().enumerate() {
             let mut rule = value.clone();
-            lower(&mut rule, catalog, &names, &mut ids)?;
+            lower(&mut rule, catalog, &names, &mut ids, embedded, &mut labels)?;
             let name = &names[key];
             labels.insert(
                 name.clone(),
@@ -183,6 +206,8 @@ fn lower(
     catalog: &Catalog,
     names: &BTreeMap<String, String>,
     ids: &mut Vec<String>,
+    embedded: &mut BTreeMap<String, String>,
+    labels: &mut BTreeMap<String, String>,
 ) -> Result<()> {
     if node["type"] == "SYMBOL" {
         let name = node["name"].as_str().context("Missing symbol name")?;
@@ -198,7 +223,10 @@ fn lower(
                     ids.push(target.clone());
                     ids.len() - 1
                 });
-                choices.push(json!({"type":"SYMBOL","name":format!("kind{i}_rule0")}));
+                let alias = format!("embedded_{}", embedded.len());
+                embedded.insert(alias.clone(), ctx.to_owned());
+                labels.insert(alias.clone(), target.clone());
+                choices.push(json!({"type":"ALIAS","named":true,"value":alias,"content":{"type":"SYMBOL","name":format!("kind{i}_rule0")}}));
             }
             *node = json!({"type":"REPEAT","content":{"type":"CHOICE","members":choices}});
         } else {
@@ -211,11 +239,11 @@ fn lower(
     } else {
         if let Some(children) = node["members"].as_array_mut() {
             for child in children {
-                lower(child, catalog, names, ids)?;
+                lower(child, catalog, names, ids, embedded, labels)?;
             }
         }
         if let Some(child) = node.get_mut("content") {
-            lower(child, catalog, names, ids)?;
+            lower(child, catalog, names, ids, embedded, labels)?;
         }
     }
     Ok(())

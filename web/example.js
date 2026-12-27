@@ -17,12 +17,28 @@ export function example(kind) {
         autocapitalize="off" autocomplete="off"></textarea>
     </div>
     <div class="result">
-      <div class="bar"><h2>Parse tree</h2><output aria-live="polite"></output></div>
+      <div class="bar">
+        <div class="switch" aria-label="Example view">
+          <button aria-pressed="true">Parse tree</button>
+          <button aria-pressed="false">Declarations</button>
+        </div>
+        <output aria-live="polite"></output>
+      </div>
       <div class="tree"></div>
+      <div class="declarations" hidden></div>
     </div>`;
   const source = panel.querySelector("textarea");
   const status = panel.querySelector("output");
   const tree = panel.querySelector(".tree");
+  const declarations = panel.querySelector(".declarations");
+  const tabs = panel.querySelectorAll(".switch button");
+  function showDeclarations(active) {
+    tabs.forEach((button, index) => button.setAttribute("aria-pressed", active === (index === 1)));
+    tree.hidden = active;
+    declarations.hidden = !active;
+  }
+  tabs[0].onclick = () => showDeclarations(false);
+  tabs[1].onclick = () => showDeclarations(true);
   const sample = samples[kind] ?? "";
   source.value = drafts.get(kind) ?? sample;
 
@@ -33,6 +49,7 @@ export function example(kind) {
     const text = source.value;
     drafts.set(kind, text);
     tree.replaceChildren();
+    declarations.replaceChildren();
     status.className = "";
     status.textContent = text ? "Parsing…" : "Waiting for input";
     if (!text) return;
@@ -51,11 +68,25 @@ export function example(kind) {
         status.className = result.valid ? "valid" : "invalid";
         status.textContent = result.valid ? "Parsed" : "Syntax error";
         showTree(tree, source, result.nodes);
+        if (result.construction_error) {
+          status.className = "invalid";
+          status.textContent = "Build failed";
+          declarations.textContent = result.construction_error;
+        } else if (!result.valid) {
+          declarations.textContent = "Fix the syntax errors in the parse tree to construct declarations.";
+        } else {
+          showHierarchy(declarations, result.declarations, index => {
+            showDeclarations(false);
+            const row = tree.children[index];
+            row.click();
+            row.scrollIntoView({block:"nearest"});
+          });
+        }
       } catch (error) {
         if (controller.signal.aborted) return;
         status.textContent = "Unavailable";
         status.className = "invalid";
-        tree.textContent = error.message;
+        tree.textContent = declarations.textContent = error.message;
       }
     }, 200);
   }
@@ -103,4 +134,50 @@ function showTree(tree, source, nodes) {
   tree.append(fragment);
   const error = tree.querySelector(".problem");
   tree.scrollTop = error ? error.offsetTop - 48 : 0;
+}
+
+function showHierarchy(container, items, reveal) {
+  const rows = document.createElement("div");
+  const detail = document.createElement("div");
+  const depths = new Map();
+  container.append(rows, detail);
+  for (const item of items) {
+    const row = document.createElement("button");
+    const depth = item.parent === null ? 0 : depths.get(item.parent) + 1;
+    depths.set(item.identity, depth);
+    row.style.paddingLeft = (8 + 14 * depth) + "px";
+    row.textContent = (depth ? "↳ " : "") + item.kind + (item.name ? " " + item.name : "") + "  #" + item.identity;
+    rows.append(row);
+    row.onclick = () => {
+      rows.querySelector(".active")?.classList.remove("active");
+      row.classList.add("active");
+      detail.innerHTML = `<dl></dl><button class="reveal">Show in parse tree →</button>
+        <h3>Contents</h3><code></code>`;
+      const fields = detail.querySelector("dl");
+      for (const [label, value] of [
+        ["Identity", "#" + item.identity],
+        ["Name", item.name ?? "Anonymous"],
+        ["Kind", item.kind],
+        ["Parent", item.parent === null ? "Root" : "#" + item.parent],
+        ["Context", item.context ? "#" + item.context : "None"],
+        ["Buds", item.buds.map(id => "#" + id).join(", ") || "None"],
+      ]) {
+        const term = document.createElement("dt");
+        term.textContent = label;
+        const description = document.createElement("dd");
+        if (label === "Kind" || (label === "Context" && item.context)) {
+          const link = document.createElement("a");
+          link.href = "#/" + label.toLowerCase() + "/" + encodeURIComponent(label === "Kind" ? item.kind : item.context);
+          link.textContent = value;
+          description.append(link);
+        } else {
+          description.textContent = value;
+        }
+        fields.append(term, description);
+      }
+      detail.querySelector("code").textContent = item.contents;
+      detail.querySelector(".reveal").onclick = () => reveal(item.node);
+    };
+  }
+  rows.firstChild?.click();
 }

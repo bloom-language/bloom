@@ -43,12 +43,13 @@ async fn main() -> Result<()> {
                 .map(|name| target.join(format!("wasm32-wasip2/debug/bloom_{name}.wasm"))),
         );
     }
-    let catalog = Arc::new(guest::discover(paths)?);
+    let (catalog, runtime) = guest::discover(paths)?;
+    let catalog = Arc::new(catalog);
     let examples = catalog.clone();
     let app = Router::new()
         .route(
             "/api/parse",
-            axum::routing::post(move |request| example::parse(examples, request)),
+            axum::routing::post(move |request| example::parse(examples, runtime, request)),
         )
         .route(
             "/",

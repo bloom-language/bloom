@@ -1,6 +1,61 @@
 package bloom:flora;
 
+/// Handles live for one example. A slot identifies one direct embedded parse.
+interface construction {
+    record entry {
+        parent: option<u32>,
+        name: option<string>,
+    }
+    resource directory {
+        fresh: func(name: option<string>) -> result<u32, string>;
+        lookup: func(id: u32) -> option<entry>;
+    }
+
+    resource declaration {
+        identity: func() -> u32;
+        contents: func() -> result<string, string>;
+        clone: func() -> declaration;
+    }
+
+    resource bloom-context {
+        instantiate-child: func(slot: u32) -> result<declaration, string>;
+    }
+}
+
 interface kinds-and-contexts {
+    use construction.{directory, declaration, bloom-context};
+
+    record embedded {
+        slot: u32,
+        target: string,
+        context: string,
+    }
+
+    /// Preorder, with byte ranges relative to this declaration's source.
+    record parse-node {
+        depth: u32,
+        kind: string,
+        field: option<string>,
+        named: bool,
+        start: u32,
+        end: u32,
+        child: option<embedded>,
+    }
+
+    record snapshot {
+        source: string,
+        nodes: list<parse-node>,
+        parent: option<u32>,
+        context: option<string>,
+    }
+
+    resource flora-declaration {
+        identity: func() -> u32;
+        name: func() -> option<string>;
+        contents: func() -> result<string, string>;
+        buds: func() -> list<declaration>;
+    }
+
     record context-id {
         flora: string,
         name: string,
@@ -22,6 +77,11 @@ interface kinds-and-contexts {
         contexts: func() -> list<context-id>;
         /// Bloom's Tree-sitter grammar.json dialect.
         grammar-json: func() -> string;
+        instantiate: func(
+            bloom: borrow<bloom-context>,
+            ids: borrow<directory>,
+            input: snapshot,
+        ) -> result<flora-declaration, string>;
     }
 
     resource flora {
@@ -34,5 +94,6 @@ interface kinds-and-contexts {
 }
 
 world discovery {
+    import construction;
     export kinds-and-contexts;
 }

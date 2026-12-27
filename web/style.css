@@ -104,3 +104,19 @@ main > section.example {
   .result { border-left: 0; border-top: 1px solid var(--line) }
   .example textarea { height: 155px }
 }
+
+.example .result .bar { flex-wrap: wrap; height: auto; min-height: 48px; gap: 4px; padding: 6px 10px }
+.example .switch button { font-size: 12px; color: var(--muted) }
+.example .switch button[aria-pressed=true] { color: var(--ink) }
+.declarations { padding: 10px; height: 360px; overflow: auto; font-size: 13px }
+.example:has(.declarations:not([hidden])) textarea { height: 360px }
+.declarations button { display: block; width: 100%; padding: 6px 8px; text-align: left; font: 13px/1.5 var(--mono); color: var(--ink) }
+.declarations button:hover, .declarations button.active { background: #def1e9 }
+.declarations dl { display: grid; grid-template-columns: 80px 1fr; margin: 10px 8px; gap: 3px }
+.declarations dd { margin: 0; color: var(--ink); font-family: var(--mono) }
+.declarations .reveal { color: var(--green); font: 600 13px system-ui }
+.declarations h3 { margin: 10px 8px 4px; font-size: 13px }
+.declarations code { display: block; background: var(--paper); border-radius: 6px; padding: 8px; white-space: pre-wrap; font-size: 12px }
+@media (max-width: 930px) {
+  .example:has(.declarations:not([hidden])) textarea { height: 155px }
+}

@@ -1,6 +1,9 @@
 use crate::catalog::{Catalog, ContextInfo, Kind, OptionInfo};
 use anyhow::{Context, Result};
-use std::path::PathBuf;
+use std::{collections::BTreeMap, path::PathBuf, sync::Arc};
+use wasmtime::component::HasSelf;
+mod construction;
+pub use construction::{DeclarationInfo, construct};
 use wasmtime::{
     Engine, Store,
     component::{Component, Linker, ResourceTable},
@@ -12,6 +15,7 @@ wasmtime::component::bindgen!({ path: "wit", world: "discovery" });
 struct State {
     ctx: WasiCtx,
     table: ResourceTable,
+    construction: Option<construction::Frame>,
 }
 impl WasiView for State {
     fn ctx(&mut self) -> WasiCtxView<'_> {
@@ -22,10 +26,17 @@ impl WasiView for State {
     }
 }
 
-pub fn discover(paths: Vec<PathBuf>) -> Result<Catalog> {
+pub struct Runtime {
+    linker: Linker<State>,
+    components: BTreeMap<String, Component>,
+}
+
+pub fn discover(paths: Vec<PathBuf>) -> Result<(Catalog, Arc<Runtime>)> {
     let engine = Engine::default();
     let mut linker = Linker::new(&engine);
     wasmtime_wasi::p2::add_to_linker_sync(&mut linker)?;
+    Discovery::add_to_linker::<_, HasSelf<_>>(&mut linker, |s| s)?;
+    let mut components = BTreeMap::new();
     let mut catalog = Catalog::default();
     for path in paths {
         let component = Component::from_file(&engine, &path).with_context(|| {
@@ -34,21 +45,22 @@ pub fn discover(paths: Vec<PathBuf>) -> Result<Catalog> {
                 path.display()
             )
         })?;
-        load(&linker, &component, &mut catalog)
+        let owner = load(&linker, &component, &mut catalog)
             .with_context(|| format!("Inspecting {}", path.display()))?;
+        components.insert(owner, component);
     }
     catalog.link()?;
-    Ok(catalog)
+    Ok((catalog, Arc::new(Runtime { linker, components })))
 }
 
-// No preopened files or inherited environment. Only owned vocabulary data
-// survives discovery, so requests never have to re-enter a component.
-fn load(linker: &Linker<State>, component: &Component, catalog: &mut Catalog) -> Result<()> {
+// Discovery retains the compiled component, never its private store.
+fn load(linker: &Linker<State>, component: &Component, catalog: &mut Catalog) -> Result<String> {
     let mut store = Store::new(
         linker.engine(),
         State {
             ctx: WasiCtx::builder().build(),
             table: ResourceTable::new(),
+            construction: None,
         },
     );
     let bindings = Discovery::instantiate(&mut store, component, linker)?;
@@ -99,5 +111,5 @@ fn load(linker: &Linker<State>, component: &Component, catalog: &mut Catalog) ->
             },
         )?;
     }
-    Ok(())
+    Ok(owner)
 }

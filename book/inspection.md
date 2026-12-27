@@ -10,6 +10,14 @@ Run `bloom serve` in a [Bloom project](configuration-and-build.md) to open the w
 > - Criterion `runtime` [test]: Trace a cold and a cached example request. Check that upstream generation receives the lowered grammar, that the upstream parser uses the resulting language and exact submitted bytes, and that serialization consumes the tree returned by that call. A variant that discards the result and substitutes another tree must fail the check.
 > - Criterion `fidelity` [test]: For valid and malformed examples, compare the returned Tree-sitter tree with the API nodes and rendered rows in traversal order. Check nesting, rule labels after the permitted translations, fields, named status, byte ranges, error and missing nodes, and selection after multibyte text.
 
+> **`A-example-construction`**: **The declaration explorer shows instances constructed by the owning flora**
+> Property: For a valid example, Bloom passes the selected parse to the kind’s constructor. The flora derives the instance from that input without reparsing. When a parent requests an embedded declaration, the host calls the selected kind’s component and keeps its private `flora-declaration` behind a host `declaration`. Meta and the API follow the handles returned by `buds()` in order. A syntax error or failed constructor leaves the parse inspectable without publishing a partial hierarchy.
+> Authority: `R-cross-flora-contexts`; `R-workspace-inspection`; `R-inspection-parity`
+> - Criterion `selected-input` [test]: Trace the selected nodes, fields and source spans into a component. Supply a fixture with distinguishable node labels over identical source and check that the constructor follows the supplied labels. Check that the host obtains names and contents from the guest.
+> - Criterion `dispatch` [test]: Give sibling anonymous charts distinct contents. Change only the chart constructor’s serialization and observe it through the Rust parent’s call on a host handle and through later inspection. Nest a Rust declaration inside a Mermaid declaration inside Rust and check the identities, parent chain and selected contexts.
+> - Criterion `bud-order` [test]: Reverse the handles returned by a guest while keeping the syntax order fixed. Check both the structured hierarchy and displayed order. Selecting the first bud must lead to the second source occurrence, including after multibyte text.
+> - Criterion `failures` [test]: Submit incomplete syntax and a valid example whose constructor reports failure. Keep the corresponding tree, distinguish the two failures, and return no declarations in either case.
+
 > **`A-workspace-exploration`**: **Authors can find the workspace’s top-level declarations**
 > Property: `bloom serve` lists each authored root once, including anonymous roots. Each entry shows its name when present, qualified kind, and source location. Search and filters operate on these roots. Buds have no separate entries.
 > Authority: `R-workspace-inspection`
@@ -37,6 +45,12 @@ Run `bloom serve` in a [Bloom project](configuration-and-build.md) to open the w
 > - Criterion `declarations` [test]: For one loaded workspace compare the browser’s full and filtered root lists with programmatic results. Open the same occurrence through both interfaces and compare its name, qualified kind, original source, parse nodes, fields and ranges, including an embedded declaration.
 > - Criterion `vocabulary` [test]: Without any source files, compare the loaded flora and their vocabulary through both interfaces. Follow kind, context and reverse links and compare qualified destinations, grammars, supported contexts and options.
 > - Criterion `instances` [test]: Follow declaration-to-kind and kind-to-instances links through both interfaces. Compare qualified destinations and instance sets, including an unused kind.
+
+## Inspect the constructed declarations
+
+Switch from **Parse tree** to **Declarations** in the [function example](#try-an-example). Select the anonymous `mermaid.flowchart` beneath `load`. Its parent is the function and its context is `#core.code`. Its contents come from the Mermaid component. Choose **Show in parse tree** to jump to the chart’s subtree and select its original text.
+
+The tree contains punctuation, identifiers and other grammar nodes. The declaration view lists only the root and the [buds returned by each instance](component.md#constructing-declarations). Two identical charts have distinct identities. Identities belong to one example evaluation and may change or be reused after editing.
 
 ## Browse a grammar before writing any source
 

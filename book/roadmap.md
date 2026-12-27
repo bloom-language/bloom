@@ -55,11 +55,18 @@ Complete for local vocabulary discovery and inspection in the working tree. The 
 
 - [x] [Try a typed example](inspection.md#try-an-example) against a selected kind and inspect its syntax tree or recovery nodes.
 - [ ] Verify upstream generator and runtime provenance and trace the example tree from parsing through rendering, including negative tests for substitution.
-- [ ] Instantiate the selected parses. Retain each component’s `flora-declaration` behind a host `declaration` handle.
+- [x] Instantiate the selected example parses. Retain each component’s `flora-declaration` behind a host `declaration` handle.
 - [ ] Expose the root list, source, trees and linked vocabulary through a structured interface and the Meta view.
 - [ ] Exercise the same navigation programmatically and in a browser, including embedded sources as discovery expands.
 
 ### Completion criteria
+
+#### Inspect constructed examples {#bloom-explore-construction}
+
+Follow a function’s guest-provided buds to their contents and back to the selected source. Distinguish parse errors from construction failures.
+
+- **Anchor coverage:** [A-example-construction](inspection.md#A-example-construction) · `selected-input`, `dispatch`, `bud-order`, `failures` — Full.
+- **Evidence:** In the working tree based on `66b3094`, `tests/explore.cjs` exercises Rust → Mermaid → Rust construction, anonymous siblings, host forwarding, guest ordering, source navigation and failures. The typed snapshot prototype uses request-local identities and host-selected slots. General context options and project-wide lookup remain outside this experiment.
 
 #### Trace an example to upstream Tree-sitter {#bloom-explore-parser}
 
@@ -73,7 +80,7 @@ Demonstrate that the example browser displays the upstream parser’s result and
 Trace a function from the filtered root list through its nested parse and grammar to the shared context and Mermaid kind. Confirm that calling through the child’s host handle reaches the Mermaid instance. Compare the browser and programmatic results on the same fixtures.
 
 - **Anchor coverage:** [A-workspace-exploration](inspection.md#A-workspace-exploration) · `roots`, `selection` — Full; [A-declaration-inspection](inspection.md#A-declaration-inspection) · `source`, `tree`, `independent` — Full; [A-vocabulary-exploration](inspection.md#A-vocabulary-exploration) · `kinds` — Full; [A-inspection-parity](inspection.md#A-inspection-parity) · `declarations`, `instances` — Full; [A-flora-component](component.md#A-flora-component) · `parsed-instance` — Partial: sample components and host forwarding. Broader coverage remains with `bloom-sources`.
-- **Evidence:** Partial. In the working tree based on `f3b9d4f`, the [prototype checks](working-on-bloom.md#check-the-prototype) exercised all five sample grammars in Chromium. The browser test checked a nested Mermaid chart against the API, selected text after a multibyte character, recovered after an incomplete edit and parsed with a rebuilt Rust component. The Rust test checks fields, byte spans, a missing token and extra input. The experiment lowers a context list to repeated alternatives from supporting kinds and simple quoted intent. It does not implement independent paragraph selection, ambiguity detection, the full grammar dialect, source discovery or component instantiation.
+- **Evidence:** Partial. In the working tree based on `f3b9d4f`, the [prototype checks](working-on-bloom.md#check-the-prototype) exercised all five sample grammars in Chromium. The browser test checked a nested Mermaid chart against the API, selected text after a multibyte character, recovered after an incomplete edit and parsed with a rebuilt Rust component. The Rust test checks fields, byte spans, a missing token and extra input. The experiment lowers a context list to repeated alternatives from supporting kinds and simple quoted intent. It does not implement independent paragraph selection, ambiguity detection, the full grammar dialect, source discovery or workspace-wide instantiation.
 
 ## Milestone 3. Read project declarations {#bloom-sources}
 
@@ -215,7 +222,7 @@ Core flora self-specification (`A-core-flora-specification`, all criteria) remai
 Named-list assembly and navigation are deferred until the parse representation supports distributed source spans and the contribution-cycle policy is settled. Cover all criteria of [A-list-contributions](flora.md#A-list-contributions), `A-markdown-declarations` criterion `list-contribution`, and `A-mdbook-presentation` criterion `list-navigation`. Reference implementation work must cover `A-declaration-reference` criteria `local-path` and `identifiers` and the revised escaping rules. These are design obligations with no implementation evidence yet.
 
 
-The [Rust flora SDK](integrations/rust-sdk.md) remains to be scoped into implementation work, separately from the Rust test adapter. Settle the proposed trait surface, shared handles, parse helpers, async dispatch, export helper, and host-service test fixtures, then assemble the documentation flora into a buildable example. Cover all criteria of `A-rust-sdk-vocabulary`, `A-rust-sdk-construction`, `A-rust-sdk-declaration`, `A-rust-sdk-inspection`, and `A-rust-sdk-presentation`, along with `A-rust-flora-sdk` criteria `component`, `typed-answer`, `revision`, `assessment-authority`, `finalization`, and `host-errors`. The discovery helper in `flora/sdk` exercises only the first milestone’s vocabulary exports. The full SDK criteria remain unverified.
+The [Rust flora SDK](integrations/rust-sdk.md) remains to be scoped into implementation work, separately from the Rust test adapter. Settle the proposed trait surface, shared handles, parse helpers, async dispatch, export helper, and host-service test fixtures, then assemble the documentation flora into a buildable example. Cover all criteria of `A-rust-sdk-vocabulary`, `A-rust-sdk-construction`, `A-rust-sdk-declaration`, `A-rust-sdk-inspection`, and `A-rust-sdk-presentation`, along with `A-rust-flora-sdk` criteria `component`, `typed-answer`, `revision`, `assessment-authority`, `finalization`, and `host-errors`. The prototype helper in `flora/sdk` covers discovery and example construction with typed snapshots and request-local handles. The full SDK criteria remain unverified.
 
 These milestones focus on the introductory author workflow. Full cross-flora item-list composition (`A-itemlist-context`, including `single-tag` selection of one context, rejection of boolean context expressions, and parent-supplied context values during child instantiation), blossoming (`A-blossoming` and `A-declaration-graph` criterion `verify-every-form`), the breadth of Rust/Mermaid/WIT kind verification, and MCP/agent entry points remain to be scoped into later milestones. Their existing design obligations are retained. Parsing and presentation prototypes must not claim those areas complete from a representative example.
 

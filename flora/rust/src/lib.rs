@@ -7,12 +7,42 @@ export_flora!(Vocabulary {
         Definition {
             name: "function",
             supports: &[],
+            construct: rust_item,
             grammar: include_str!("function.json")
         },
         Definition {
             name: "struct",
             supports: &[],
+            construct: rust_item,
             grammar: include_str!("struct.json")
         },
     ],
 });
+
+fn rust_item(bloom: &BloomContext, ids: &Directory, input: &Snapshot) -> Result<Instance, String> {
+    let name = input.direct("identifier").ok_or("Missing item name")?;
+    let identity = ids.fresh(Some(name))?;
+    let mut children = Vec::new();
+    let mut contents = input.source.clone();
+    for embedded in input.embedded() {
+        let child = bloom.instantiate_child(embedded.slot)?;
+        let entry = ids.lookup(child.identity()).ok_or("Unknown child")?;
+        if entry.parent != Some(identity) {
+            return Err("Wrong enclosing item".into());
+        }
+        // Exercise the foreign handle while the parent is still being built.
+        contents.push_str(&format!(
+            "\n\n{} #{}: {}",
+            embedded.target,
+            child.identity(),
+            child.contents()?
+        ));
+        children.push(child);
+    }
+    Ok(Instance {
+        identity,
+        name: Some(name.into()),
+        contents,
+        children,
+    })
+}

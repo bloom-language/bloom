@@ -22,11 +22,13 @@ curl --json '{"kind":"rust.function","source":"fn load() { flowchart { a --> b }
 
 The response contains `valid` and a preorder list of nodes with depth, kind, field, named status, half-open UTF-8 byte ranges and error and missing flags. A recovered tree with syntax errors has `valid: false`.
 
-The [first milestone](roadmap.md#bloom-browse-flora) uses the discovery world in `wit/discovery.wit`. The prototype loads local artifacts directly and does not read manifests or source declarations. The sample grammars illustrate a subset of the languages. The [full WIT draft](component.md#wit-draft) describes later operations.
+A valid example also returns `declarations` in the order obtained by following buds. Each entry gives its request-local identity, kind, optional name, parent, context, contents, bud identities and zero-based index into `nodes`. A constructor failure sets `construction_error` and leaves `declarations` empty. The playground limits construction to 16 levels and 64 instances per example.
+
+Rebuild all three components after changes to `wit/discovery.wit`. This prototype world extends [vocabulary discovery](roadmap.md#bloom-browse-flora) with typed snapshots, a borrowed directory and construction context, and separate host and guest declaration resources. The prototype loads local artifacts directly and does not read manifests or source declarations. The sample grammars illustrate a subset of the languages. The [full WIT draft](component.md#wit-draft) describes later operations.
 
 ### Check the prototype
 
-Build the components as above. The browser test requires Node.js and Playwright with Chromium. It starts temporary servers and builds a modified Rust component in a temporary workspace using the cached Cargo dependencies.
+Build the components as above. The browser test requires Node.js and Playwright with Chromium. It starts temporary servers and builds modified Rust and Mermaid components in a temporary workspace using the cached Cargo dependencies.
 
 ```sh
 cargo build --locked
