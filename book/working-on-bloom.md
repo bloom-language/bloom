@@ -14,6 +14,14 @@ cargo run --locked -- serve
 
 Open the printed loopback URL. Follow `rust.function`, then `#core.code` in the body rule, then `mermaid.flowchart`. Switch between **Rules** and **Raw JSON**. The browser reads the entire catalog from `/api/vocabulary`. Use `--port 0` for an available port or pass paths to prebuilt components after `serve` to replace the default set. Restart the host after rebuilding a component.
 
+The example editor needs a C compiler on the host. On first use of a kind, Bloom generates a native Tree-sitter parser from the loaded grammar in a temporary directory and caches it for the server session. Use trusted local components. To try the same operation programmatically, send up to 32 KiB of example text.
+
+```sh
+curl --json '{"kind":"rust.function","source":"fn load() { flowchart { a --> b } }"}' http://127.0.0.1:3000/api/parse
+```
+
+The response contains `valid` and a preorder list of nodes with depth, kind, field, named status, half-open UTF-8 byte ranges and error and missing flags. A recovered tree with syntax errors has `valid: false`.
+
 The [first milestone](roadmap.md#bloom-browse-flora) uses the discovery world in `wit/discovery.wit`. The prototype loads local artifacts directly and does not read manifests or source declarations. The sample grammars illustrate a subset of the languages. The [full WIT draft](component.md#wit-draft) describes later operations.
 
 ### Check the prototype

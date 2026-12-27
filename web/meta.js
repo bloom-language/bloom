@@ -1,3 +1,4 @@
+import { example } from "/example.js";
 const main = document.querySelector("main");
 const nav = document.querySelector("nav");
 const escape = s => String(s).replaceAll("&", "&amp;").replaceAll("<", "&lt;")
@@ -74,7 +75,8 @@ function render() {
       grammar(key,kind.grammar) +
       list("Contexts used by this grammar","context",kind.uses) +
       list("Supported contexts","context",kind.supports);
-    const buttons = main.querySelectorAll("button");
+    main.querySelector(".grammar").before(example(key));
+    const buttons = main.querySelectorAll(".switch button");
     buttons.forEach((button,index) => button.onclick = () => {
       buttons.forEach(b => b.setAttribute("aria-pressed", b === button));
       main.querySelector(".rules").hidden = index === 1;

@@ -6,11 +6,13 @@ use std::collections::{BTreeMap, BTreeSet};
 #[derive(Serialize, Default)]
 pub struct Catalog {
     flora: BTreeSet<String>,
-    kinds: BTreeMap<String, Kind>,
-    contexts: BTreeMap<String, ContextInfo>,
+    pub kinds: BTreeMap<String, Kind>,
+    pub contexts: BTreeMap<String, ContextInfo>,
 }
 #[derive(Serialize, Default)]
 pub struct Kind {
+    #[serde(skip)]
+    pub parser: std::sync::OnceLock<Result<crate::example::Grammar, String>>,
     pub supports: BTreeSet<String>,
     pub grammar: Value,
     pub uses: BTreeSet<String>,

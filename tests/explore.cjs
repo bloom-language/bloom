@@ -58,6 +58,7 @@ async function inspect(browser, paths, changed) {
       assert.deepEqual(api.kinds[id].grammar, grammar);
       await follow(id);
       await main.getByRole("heading", { name:id, exact:true }).waitFor();
+      if (!changed) await main.locator("output.valid").waitFor();
       assert.deepEqual(await main.locator(".rule strong").allTextContents(), Object.keys(grammar.rules));
       const links = main.locator(".links");
       for (const [index, field] of ["uses", "supports"].entries()) {
@@ -69,11 +70,31 @@ async function inspect(browser, paths, changed) {
       await page.getByText("All flora").click();
     }
     await follow("rust.function");
+    const editor = main.locator("textarea");
+    const keyword = changed ? "fun" : "fn";
+    const source = keyword + " load() { flowchart { a[🌿] --> finish } }";
+    await editor.fill(source);
+    await main.locator("output.valid").waitFor();
+    const response = await page.request.post(url + "/api/parse", {data:{kind:"rust.function",source}});
+    const {valid, nodes} = await response.json();
+    assert.equal(valid, true);
+    const chart = nodes.find(n => n.kind === "mermaid.flowchart");
+    assert.equal(Buffer.from(source).subarray(chart.start,chart.end).toString(), "flowchart { a[🌿] --> finish }");
+    assert.equal(await main.locator(".tree button").count(), nodes.length);
+    await main.locator('.tree button[title="finish"].named').last().click();
+    assert.equal(await editor.evaluate(e => e.value.slice(e.selectionStart,e.selectionEnd)), "finish");
+    await editor.fill(keyword + " load() {");
+    await main.locator("output.invalid").waitFor();
+    await main.locator(".problem").first().waitFor();
+    await editor.fill(source);
+    await main.locator("output.valid").waitFor();
+    assert.equal(await main.locator(".problem").count(), 0);
     const rule = await main.locator("#rule-function").innerText();
     assert.ok(rule.includes(changed ? '"fun"' : '"fn"'), rule);
     assert.match(rule, /\("pub" \| ε\).*identifier parameters.*"->" identifier.*body/s);
     await follow("body");
     await main.locator("#rule-body.selected").waitFor();
+    assert.equal(await editor.inputValue(), source);
     await follow("#core.code");
     await main.getByText("rust.function", {exact:true}).waitFor();
     await follow("mermaid.flowchart");

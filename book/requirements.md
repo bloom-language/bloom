@@ -84,6 +84,14 @@
 > Reconsider when: File moves or cross-workspace references require an explicit abstraction beyond workspace-relative source paths.
 
 
+> **`D-tree-sitter-parser`**: **Use upstream Tree-sitter to generate and run example parsers**
+> Choice: For `bloom serve` examples, use the unmodified upstream Tree-sitter generator and runtime. Bloom composes the selected flora grammars, lowers Bloom-specific syntax and maps generated rule names back to the vocabulary. Tree-sitter owns parser generation, parsing and error recovery.
+> Requirements: `R-workspace-inspection`; `R-flora-vocabulary`
+> Rationale: A flora author needs to see how upstream Tree-sitter interprets the grammar. An internal fork could silently change which examples parse or how errors recover.
+> Alternatives:
+> - Maintaining a private generator or runtime would give Bloom control over parsing semantics at the cost of keeping a second implementation in sync.
+> Reconsider when: A required grammar feature cannot be lowered to upstream Tree-sitter.
+
 > **`D-flora-grammar-format`**: **Exchange kind grammars as Bloom-defined JSON**
 > Choice: Use Tree-sitter’s `grammar.json` as the base syntax and reserve the `paragraphs[` prefix in symbol references for Bloom declaration lists selecting a single context. Bloom owns the dialect and lowers these references when composing grammars. The author-facing grammar vocabulary also supports singular declaration embedding and Markdown units; their exact JSON encoding remains to be finalized without changing these semantics.
 > Requirements: `R-flora-vocabulary`; `R-cross-flora-contexts`

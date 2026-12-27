@@ -6,7 +6,7 @@
 
 An author can explore a workspace through `bloom serve`, write a named requirement or a structured declaration, inspect and check its evidence through the CLI and a Rust test, and present the declaration in an mdBook.
 
-The Book defines that system in the present tense. This roadmap records the implementation work and evidence needed to realize it. The [vocabulary browser](working-on-bloom.md#run-the-vocabulary-browser) runs with prebuilt components. The remaining milestones are proposed.
+The Book defines that system in the present tense. This roadmap records the implementation work and evidence needed to realize it. The [vocabulary browser](working-on-bloom.md#run-the-vocabulary-browser) runs with prebuilt components. The example editor is a scoped experiment under the second milestone.
 
 ## Milestone 1. Browse loaded flora with `bloom serve` {#bloom-browse-flora}
 
@@ -45,7 +45,7 @@ Complete for local vocabulary discovery and inspection in the working tree. The 
 
 **Outcome:** An author and an agent can explore examples parsed by core, Rust and Mermaid components through `bloom serve` and trace a nested flowchart to the vocabulary that admits it.
 
-**Status:** Proposed
+**Status:** In progress
 
 **Dependencies:** Extend `bloom-browse-flora` with declaration construction. Agree on the parsing subset of the WIT draft and the selected tree representation, including embedded kinds and source mapping. Start with local components and standalone files. Coordinate embedded source coverage with `bloom-sources`. Verification, prompting and custom rendering are independent of this prototype.
 
@@ -53,18 +53,27 @@ Complete for local vocabulary discovery and inspection in the working tree. The 
 
 **Tasks**
 
-- [ ] Parse example declarations with the discovered grammars and instantiate the selected parses. Retain each component’s `flora-declaration` behind a host `declaration` handle.
+- [x] [Try a typed example](inspection.md#try-an-example) against a selected kind and inspect its syntax tree or recovery nodes.
+- [ ] Verify upstream generator and runtime provenance and trace the example tree from parsing through rendering, including negative tests for substitution.
+- [ ] Instantiate the selected parses. Retain each component’s `flora-declaration` behind a host `declaration` handle.
 - [ ] Expose the root list, source, trees and linked vocabulary through a structured interface and the Meta view.
 - [ ] Exercise the same navigation programmatically and in a browser, including embedded sources as discovery expands.
 
 ### Completion criteria
+
+#### Trace an example to upstream Tree-sitter {#bloom-explore-parser}
+
+Demonstrate that the example browser displays the upstream parser’s result and that the checks detect a fork or a discarded result.
+
+- **Anchor coverage:** [A-example-parsing](inspection.md#A-example-parsing) · `upstream`, `grammar-origin`, `runtime`, `fidelity` — Full.
+- **Evidence:** Partial. The prototype checks below exercise a changed keyword and selected tree details. The lockfile records registry releases of `tree-sitter-generate` and `tree-sitter` 0.26.3. Linked source provenance, context removal, production data flow, substitution checks and full tree correspondence remain unverified.
 
 #### Explore the same workspace together {#bloom-explore-meta}
 
 Trace a function from the filtered root list through its nested parse and grammar to the shared context and Mermaid kind. Confirm that calling through the child’s host handle reaches the Mermaid instance. Compare the browser and programmatic results on the same fixtures.
 
 - **Anchor coverage:** [A-workspace-exploration](inspection.md#A-workspace-exploration) · `roots`, `selection` — Full; [A-declaration-inspection](inspection.md#A-declaration-inspection) · `source`, `tree`, `independent` — Full; [A-vocabulary-exploration](inspection.md#A-vocabulary-exploration) · `kinds` — Full; [A-inspection-parity](inspection.md#A-inspection-parity) · `declarations`, `instances` — Full; [A-flora-component](component.md#A-flora-component) · `parsed-instance` — Partial: sample components and host forwarding. Broader coverage remains with `bloom-sources`.
-- **Evidence:** Pending. Standalone examples alone leave embedded source mapping untested.
+- **Evidence:** Partial. In the working tree based on `f3b9d4f`, the [prototype checks](working-on-bloom.md#check-the-prototype) exercised all five sample grammars in Chromium. The browser test checked a nested Mermaid chart against the API, selected text after a multibyte character, recovered after an incomplete edit and parsed with a rebuilt Rust component. The Rust test checks fields, byte spans, a missing token and extra input. The experiment lowers a context list to repeated alternatives from supporting kinds and simple quoted intent. It does not implement independent paragraph selection, ambiguity detection, the full grammar dialect, source discovery or component instantiation.
 
 ## Milestone 3. Read project declarations {#bloom-sources}
 

@@ -76,3 +76,31 @@ pre { padding: 20px; overflow: auto }
   .rule { display: block; padding: 12px }
   .rule code { display: block }
 }
+
+main > section.example {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+  border: 1px solid var(--line); margin-bottom: 24px; padding: 0;
+  border-radius: 14px; overflow: hidden;
+}
+.example .bar { height: 48px; padding: 0 16px; border-bottom: 1px solid var(--line) }
+.example label, .example h2 { font-size: 15px; font-weight: 600; margin: 0; color: var(--ink) }
+.example .bar button { color: var(--green); padding: 6px }
+.example .bar button:hover { text-decoration: underline }
+.result { border-left: 1px solid var(--line) }
+.example textarea, .tree { height: 240px; width: 100%; font: 14px/1.65 var(--mono) }
+.example textarea { border: 0; resize: none; display: block; padding: 15px; color: var(--ink); tab-size: 4 }
+.example textarea:focus { outline: 2px solid #26997d; outline-offset: -2px }
+.tree { position: relative; overflow: auto; padding: 8px; font-size: 12px }
+.tree button { display: flex; width: 100%; min-width: max-content; gap: 12px; align-items: baseline; justify-content: space-between; font: inherit; padding: 2px 6px; white-space: pre }
+.tree .named { color: #394272 }
+.tree .token { color: #9d440d }
+.tree .problem, .invalid { color: #a53125; background: #ffece7 }
+.tree button:hover, .tree .active { background: #def1e9 }
+.tree button:focus-visible { outline: 2px solid var(--green) }
+.example output { font: 600 12px system-ui; padding: 4px 8px; border-radius: 6px }
+.valid { color: var(--green); background: #def1e9 }
+@media (max-width: 930px) {
+  main > section.example { grid-template-columns: minmax(0, 1fr) }
+  .result { border-left: 0; border-top: 1px solid var(--line) }
+  .example textarea { height: 155px }
+}

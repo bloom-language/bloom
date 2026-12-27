@@ -1,4 +1,5 @@
 mod catalog;
+mod example;
 mod guest;
 
 use anyhow::{Context, Result, bail};
@@ -43,10 +44,24 @@ async fn main() -> Result<()> {
         );
     }
     let catalog = Arc::new(guest::discover(paths)?);
+    let examples = catalog.clone();
     let app = Router::new()
+        .route(
+            "/api/parse",
+            axum::routing::post(move |request| example::parse(examples, request)),
+        )
         .route(
             "/",
             get(|| async { Html(include_str!("../web/index.html")) }),
+        )
+        .route(
+            "/example.js",
+            get(|| async {
+                (
+                    [("content-type", "text/javascript")],
+                    include_str!("../web/example.js"),
+                )
+            }),
         )
         .route(
             "/meta.js",
