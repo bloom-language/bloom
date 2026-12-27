@@ -1,0 +1,38 @@
+package bloom:flora;
+
+interface kinds-and-contexts {
+    record context-id {
+        flora: string,
+        name: string,
+    }
+
+    record context-option {
+        name: string,
+        required: bool,
+        description: string,
+    }
+
+    record context {
+        name: string,
+        options: list<context-option>,
+    }
+
+    resource kind {
+        name: func() -> string;
+        contexts: func() -> list<context-id>;
+        /// Bloom's Tree-sitter grammar.json dialect.
+        grammar-json: func() -> string;
+    }
+
+    resource flora {
+        name: func() -> string;
+        contexts: func() -> list<context>;
+        kinds: func() -> list<kind>;
+    }
+
+    create: func() -> flora;
+}
+
+world discovery {
+    export kinds-and-contexts;
+}

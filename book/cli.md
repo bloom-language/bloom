@@ -1,6 +1,6 @@
 # Using the Bloom executable
 
-The `bloom` executable serves people reading a project through mdBook and agents working on its evidence. Each entry point operates on the [Bloom project](configuration-and-build.md).
+Use `bloom` to [explore a workspace](inspection.md), publish declarations through mdBook, and work with evidence. Each entry point operates on the [Bloom project](configuration-and-build.md).
 
 > **`A-bloom-entry-points`**: **One executable supports checking, presentation, MCP, and evidence authoring**
 > Property: `bloom` exposes an mdBook plugin, an MCP server, and commands to check declarations and inspect and author evidence, with a small Rust test adapter that invokes the CLI. Its help gives a high-level introduction, its MCP help provides the agent configuration, and its skill command prints instructions for agents.
@@ -13,6 +13,7 @@ The `bloom` executable serves people reading a project through mdBook and agents
 | Command | Intended use |
 | --- | --- |
 | `bloom --help` | Get high-level instructions and find the command for a task. |
+| [`bloom serve`](inspection.md) | Explore the workspace’s declarations, source, parse trees, and vocabulary in Meta or through its programmatic interface. |
 | `bloom check` | Check the project’s declarations and evidence; fail if obligations are not established. |
 | `bloom build` | Build the project’s configured flora as WebAssembly components. |
 | `bloom mdbook` | Run Bloom as an mdBook plugin. |

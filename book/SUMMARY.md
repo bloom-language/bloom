@@ -14,6 +14,7 @@
 - [Parsing Bloom](parsing.md)
 - [Bloom configuration and build](configuration-and-build.md)
 - [Using the Bloom executable](cli.md)
+  - [Exploring a workspace](inspection.md)
 
 # Part II · The Rust flora
 

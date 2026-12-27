@@ -1,0 +1,171 @@
+use anyhow::{Context, Result, ensure};
+use serde::Serialize;
+use serde_json::Value;
+use std::collections::{BTreeMap, BTreeSet};
+
+#[derive(Serialize, Default)]
+pub struct Catalog {
+    flora: BTreeSet<String>,
+    kinds: BTreeMap<String, Kind>,
+    contexts: BTreeMap<String, ContextInfo>,
+}
+#[derive(Serialize, Default)]
+pub struct Kind {
+    pub supports: BTreeSet<String>,
+    pub grammar: Value,
+    pub uses: BTreeSet<String>,
+}
+#[derive(Serialize, Default)]
+pub struct ContextInfo {
+    pub implicit: bool,
+    pub options: Vec<OptionInfo>,
+    pub supported_by: BTreeSet<String>,
+    pub used_by: BTreeSet<String>,
+}
+#[derive(Serialize)]
+pub struct OptionInfo {
+    pub name: String,
+    pub required: bool,
+    pub description: String,
+}
+
+fn identifier(s: &str) -> bool {
+    !s.is_empty()
+        && s.chars()
+            .all(|c| c.is_alphanumeric() || matches!(c, '-' | '_'))
+}
+
+impl Catalog {
+    pub fn add_flora(&mut self, owner: &str) -> Result<()> {
+        ensure!(
+            identifier(owner) && self.flora.insert(owner.into()),
+            "Invalid or duplicate flora: {owner}"
+        );
+        Ok(())
+    }
+    pub fn add_context(&mut self, owner: &str, name: &str, context: ContextInfo) -> Result<()> {
+        let id = format!("{owner}.{name}");
+        ensure!(
+            name.split('.').all(identifier) && self.contexts.insert(id.clone(), context).is_none(),
+            "Invalid or duplicate context: {id}"
+        );
+        Ok(())
+    }
+    pub fn add_kind(&mut self, owner: &str, name: &str, mut kind: Kind) -> Result<()> {
+        let id = format!("{owner}.{name}");
+        self.add_context(
+            owner,
+            name,
+            ContextInfo {
+                implicit: true,
+                ..Default::default()
+            },
+        )?;
+        kind.supports.insert(id.clone());
+        let rules = kind.grammar["rules"]
+            .as_object()
+            .with_context(|| format!("Missing grammar rules for {id}"))?;
+        for rule in rules.values() {
+            references(rule, &mut kind.uses);
+        }
+        self.kinds.insert(id, kind);
+        Ok(())
+    }
+
+    // Resolve only after all flora have registered, regardless of load order.
+    pub fn link(&mut self) -> Result<()> {
+        for (id, kind) in &self.kinds {
+            for target in kind.supports.union(&kind.uses) {
+                let ctx = self
+                    .contexts
+                    .get_mut(target)
+                    .with_context(|| format!("{id} references missing context #{target}"))?;
+                if kind.supports.contains(target) {
+                    ensure!(
+                        !ctx.implicit || id == target,
+                        "{id} cannot support singleton #{target}"
+                    );
+                    ctx.supported_by.insert(id.clone());
+                }
+                if kind.uses.contains(target) {
+                    ctx.used_by.insert(id.clone());
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+fn references(node: &Value, uses: &mut BTreeSet<String>) {
+    if node["type"] == "SYMBOL"
+        && let Some(target) = node["name"]
+            .as_str()
+            .and_then(|s| s.strip_prefix("paragraphs[#")?.strip_suffix(']'))
+    {
+        uses.insert(target.into());
+    }
+    if let Some(children) = node["members"].as_array() {
+        for child in children {
+            references(child, uses);
+        }
+    }
+    if let Some(child) = node.get("content") {
+        references(child, uses);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn only_symbol_references_create_context_edges() -> Result<()> {
+        let mut catalog = Catalog::default();
+        let kind = Kind {
+            grammar: json!({"rules":{"body":{"type":"REPEAT","content":{"type":"SEQ","members":[
+                {"type":"STRING","value":"paragraphs[#other.literal]"},
+                {"type":"SYMBOL","name":"paragraphs[#other.code]"}
+            ]}}}}),
+            ..Default::default()
+        };
+        catalog.add_kind("example", "module.item", kind)?;
+        assert!(
+            catalog
+                .link()
+                .unwrap_err()
+                .to_string()
+                .contains("other.code")
+        );
+        catalog.add_context("other", "code", ContextInfo::default())?;
+        catalog.link()?;
+        let ctx = &catalog.contexts["other.code"];
+        assert!(ctx.supported_by.is_empty());
+        assert_eq!(ctx.used_by, BTreeSet::from(["example.module.item".into()]));
+        Ok(())
+    }
+
+    #[test]
+    fn foreign_kinds_cannot_join_a_singleton_context() -> Result<()> {
+        let mut catalog = Catalog::default();
+        for name in ["a", "b"] {
+            catalog.add_kind(
+                name,
+                "item",
+                Kind {
+                    grammar: json!({"rules":{"item":{"type":"STRING","value":"item"}}}),
+                    supports: BTreeSet::from(["a.item".into()]),
+                    ..Default::default()
+                },
+            )?;
+        }
+        assert!(
+            catalog
+                .link()
+                .unwrap_err()
+                .to_string()
+                .contains("singleton")
+        );
+        Ok(())
+    }
+}

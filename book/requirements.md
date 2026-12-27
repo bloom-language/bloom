@@ -16,6 +16,14 @@
 > Statement: Make Bloom available as an mdBook integration, an MCP server with installation guidance, and a command-line checker and evidence utility with guidance for agents. Provide a small Rust test adapter that locates or installs a compatible CLI and runs the same check.
 > Source: The proposed `bloom` executable and the `habeas` evidence workflow.
 
+> **`R-workspace-inspection`**: **Authors can explore how Bloom reads their workspace**
+> Statement: Provide a Meta view through `bloom serve` where authors can search and filter top-level declarations, inspect each declaration’s selected parse alongside its original source, and follow links into the kinds and contexts supplied by loaded flora. Authors can browse loaded vocabulary and read each exported grammar before Bloom discovers or parses any source. Inspection must work independently of verification and flora-specific presentation.
+> Source: Developing independently authored grammars against examples in the current workspace.
+
+> **`R-inspection-parity`**: **Agents can inspect everything authors see in Meta**
+> Statement: Make all workspace information and relationships exposed by Meta available programmatically so an author and an agent can investigate the same interpretation of the same workspace.
+> Source: An author and an agent debugging a nested declaration together.
+
 > **`R-markdown-specification`**: **Authors can explain a design alongside the declarations that specify it**
 > Statement: Let authors embed Bloom declarations in Markdown, with kind inference and an optional flora or kind selector. Preserve the distinction between explanatory prose and intent expressed inside a declaration. Let any declaration list end with a file-local named extension point and let authors append contributions across passages and files using `:in`. Contributions belong to the destination owner, ordered by lexical source path and then source position.
 > Source: The design of Markdown as Bloom’s authoring surface.

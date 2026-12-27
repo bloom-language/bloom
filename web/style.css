@@ -1,0 +1,78 @@
+:root {
+  color-scheme: light;
+  --ink: #1a312e;
+  --muted: #64746f;
+  --line: #dce5df;
+  --green: #086c57;
+  --paper: #f6f8f5;
+  --mono: ui-monospace, "SF Mono", Menlo, monospace;
+  font: 15px/1.55 system-ui, sans-serif;
+  color: var(--ink);
+}
+* { box-sizing: border-box }
+body,h1,h2,pre { margin: 0 }
+a { color: var(--green); text-underline-offset: 3px; text-decoration-color: #9dcabb }
+a:hover { color: #093e34; text-decoration-color: currentColor }
+header,.bar,.brand,.links,.switch { display: flex; align-items: center }
+header,.bar { justify-content: space-between }
+header { padding: 0 32px; height: 72px; border-bottom: 1px solid var(--line) }
+.brand { color: var(--ink); font-size: 23px; font-weight: 680; letter-spacing: -.8px; gap: 10px; text-decoration: none }
+.brand svg { color: #15896c }
+.brand span,.eyebrow,.owner,.home { font: 600 12px system-ui; letter-spacing: .09em; text-transform: uppercase }
+.brand span { color: var(--green); background: #e2f5e9; padding: 4px 8px; border-radius: 6px }
+.api { font: 13px var(--mono) }
+.shell { display: grid; grid-template-columns: 260px minmax(0,1fr); min-height: calc(100vh - 72px) }
+aside { background: var(--paper); border-right: 1px solid var(--line); padding: 32px 18px }
+nav { position: sticky; top: 24px; max-height: calc(100vh - 48px); overflow: auto }
+nav a { display: block; color: var(--ink); text-decoration: none; padding: 7px 12px; border-radius: 6px; overflow-wrap: anywhere }
+nav > a:not(.home) { padding-left: 24px; font: 13px/1.55 var(--mono); color: #445953 }
+nav a:hover, nav a[aria-current] { background: #deeee4; color: var(--green) }
+.owner { margin-top: 21px }
+.owner a { color: var(--muted) }
+main { width: min(100%, 1050px); padding: 48px clamp(24px, 5vw, 84px); margin: 0 auto; overflow-wrap: anywhere }
+.eyebrow { color: var(--muted) }
+h1 { margin: 9px 0 32px; font-size: clamp(28px, 3.2vw, 42px); letter-spacing: -.045em; line-height: 1.15 }
+h2 { font-size: 16px; font-weight: 600; letter-spacing: -.02em }
+article,.grammar { border: 1px solid var(--line); border-radius: 14px; margin-bottom: 20px; overflow: hidden }
+article { padding: 20px 26px }
+article > h2 { font-size: 21px; margin-bottom: 14px }
+article > h2 a { color: var(--ink); text-decoration: none }
+small,summary,.links,section { color: var(--muted) }
+section h2 { color: var(--ink) }
+article section { display: grid; grid-template-columns: 160px 1fr; align-items: baseline; margin: 10px 0 }
+article section h2,summary { font-size: 14px; font-weight: 500 }
+summary,button { cursor: pointer }
+summary:hover { color: var(--green) }
+details { border-top: 1px solid var(--line); padding-top: 12px; margin-top: 16px }
+.links { flex-wrap: wrap; gap: 8px }
+.links a { background: #ecf6f1; padding: 5px 10px; text-decoration: none; font: 13px/1.6 var(--mono); border-radius: 6px }
+.links a:hover { background: #d6efdf }
+main > section:not(.grammar) { padding: 19px 0; border-bottom: 1px solid var(--line) }
+main > section h2 { margin-bottom: 12px }
+.bar { padding: 14px 20px; background: var(--paper) }
+.bar h2 { margin: 0 }
+.switch { gap: 3px; padding: 3px; border-radius: 8px; background: #e5ebe6 }
+button { border: none; background: transparent; padding: 6px 12px; color: var(--muted); font: 600 13px system-ui; border-radius: 6px }
+button[aria-pressed=true] { color: var(--ink); background: white; box-shadow: 0 1px 3px #18352b1a }
+.rule,pre,code { font: 14px/1.9 var(--mono) }
+.rule { display: grid; grid-template-columns: minmax(112px, 21%) 42px 1fr; padding: 15px 20px; border-top: 1px solid var(--line) }
+.rule.selected { background: #fff7da }
+.rule strong { color: #394272 }
+.rule code,pre { color: #495459 }
+.rule b { color: #9d440d; font-weight: 500 }
+.rule i { color: #81499c; font-style: normal }
+pre { padding: 20px; overflow: auto }
+@media (max-width: 760px) {
+  header { padding: 0 16px }
+  .api { font-size: 11px }
+  .shell { display: block }
+  aside { padding: 8px; border-bottom: 1px solid var(--line) }
+  nav { display: flex; align-items: center; white-space: nowrap }
+  nav > a:not(.home) { display: none }
+  .owner { margin: 0 }
+  main { padding: 28px 16px }
+  article section { display: block }
+  article h2 { margin-bottom: 6px }
+  .rule { display: block; padding: 12px }
+  .rule code { display: block }
+}

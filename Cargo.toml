@@ -1,0 +1,21 @@
+[workspace]
+members = ["flora/*"]
+resolver = "3"
+
+[package]
+name = "bloom"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+anyhow = "1"
+axum = "0.8"
+serde = { version = "1", features = ["derive", "rc"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net"] }
+wasmtime = { version = "39", default-features = false, features = ["component-model", "cranelift", "runtime", "std"] }
+wasmtime-wasi = { version = "39", default-features = false, features = ["p2"] }
+
+[profile.dev]
+debug = 0

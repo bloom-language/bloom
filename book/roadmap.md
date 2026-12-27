@@ -4,11 +4,69 @@
 
 ## Goal
 
-An author can write a named requirement or a structured declaration, inspect and check its evidence through the CLI and a Rust test, and present the declaration in an mdBook.
+An author can explore a workspace through `bloom serve`, write a named requirement or a structured declaration, inspect and check its evidence through the CLI and a Rust test, and present the declaration in an mdBook.
 
-The Book defines that system in the present tense. This roadmap records the implementation work and evidence needed to realize it. The repository contains design chapters and the component interface draft; these milestones have no recorded implementation evidence. All milestones below are Proposed, not assigned implementation work.
+The Book defines that system in the present tense. This roadmap records the implementation work and evidence needed to realize it. The [vocabulary browser](working-on-bloom.md#run-the-vocabulary-browser) runs with prebuilt components. The remaining milestones are proposed.
 
-## Milestone 1. Read project declarations {#bloom-sources}
+## Milestone 1. Browse loaded flora with `bloom serve` {#bloom-browse-flora}
+
+**Identifier:** `bloom-browse-flora`
+
+**Outcome:** Run `bloom serve` in a sample workspace with no authored declarations. Browse core, Rust and Mermaid, inspect the grammar exported for a Rust function, and follow its body context to discover Mermaid’s flowchart kind.
+
+**Status:** Complete
+
+**Dependencies:** None. Define the discovery subset of WIT as part of this milestone. Use three locally built WebAssembly components. Source discovery, parser generation, parsing and declaration instantiation can all wait.
+
+**Design basis:** [Component interface](component.md), [Kinds and flora](flora.md), [Workspace exploration](inspection.md) and [the inspection discussion](design-documents/reading-and-checking.md#exploring-a-workspace-together).
+
+**Tasks**
+
+- [x] Define a discovery-only WIT world from the draft. Expose flora names, context definitions and options, kind handles, supported contexts and `grammar-json`. Require no declaration constructors, verification, prompting or rendering hooks.
+- [x] Build and load independent core, Rust and Mermaid components. Have core define `#core.code`, the Rust function grammar reference it and the Mermaid flowchart kind support it.
+- [x] Serve the loaded vocabulary through a structured interface and Meta. Link kind and context pages in both directions and display each exported grammar rule by rule.
+
+### Completion criteria
+
+#### Inspect the components before writing a declaration {#bloom-browse-flora-vocabulary}
+
+Start the command without a source scan. Compare the three components’ exports with the browser and programmatic results. Follow `rust.function` → `#core.code` → `mermaid.flowchart` and check the reverse relationships. Change a rule in a sample component, rebuild it and restart the server. Both views must show the revised rule without changing the host.
+
+- **Anchor coverage:** [A-flora-component](component.md#A-flora-component) · `discovery` — Full; [A-vocabulary-exploration](inspection.md#A-vocabulary-exploration) · `catalog`, `grammar`, `contexts` — Full; [A-inspection-parity](inspection.md#A-inspection-parity) · `vocabulary` — Full.
+- **Evidence:** Passed on macOS arm64 with Rust 1.99.0 and Chromium, using the local implementation based on `f0e0016`. The [prototype checks](working-on-bloom.md#check-the-prototype) include `tests/explore.cjs`, which compared the five sample grammars with the API and browser, visited kind and context pages, and followed the function → code → flowchart path in both directions. Replacing only the Rust component changed the displayed and returned keyword from `fn` to `fun`. The replacement also exercised same-named kinds and contexts across flora and a required option. Rust tests covered unresolved references, literal text and singleton context membership. Formatting and Clippy passed.
+
+### Completion record
+
+Complete for local vocabulary discovery and inspection in the working tree. The test loaded the components in different orders without scanning source. The discovery world and guest helper cover only this prototype. Parser construction, declaration handles and manifest-driven builds remain open in later milestones.
+
+## Milestone 2. Explore declarations from WebAssembly flora {#bloom-explore}
+
+**Identifier:** `bloom-explore`
+
+**Outcome:** An author and an agent can explore examples parsed by core, Rust and Mermaid components through `bloom serve` and trace a nested flowchart to the vocabulary that admits it.
+
+**Status:** Proposed
+
+**Dependencies:** Extend `bloom-browse-flora` with declaration construction. Agree on the parsing subset of the WIT draft and the selected tree representation, including embedded kinds and source mapping. Start with local components and standalone files. Coordinate embedded source coverage with `bloom-sources`. Verification, prompting and custom rendering are independent of this prototype.
+
+**Design basis:** [Workspace exploration](inspection.md), [Component interface](component.md), [Kinds and flora](flora.md), [Parsing](parsing.md) and [the inspection discussion](design-documents/reading-and-checking.md#exploring-a-workspace-together).
+
+**Tasks**
+
+- [ ] Parse example declarations with the discovered grammars and instantiate the selected parses. Retain each component’s `flora-declaration` behind a host `declaration` handle.
+- [ ] Expose the root list, source, trees and linked vocabulary through a structured interface and the Meta view.
+- [ ] Exercise the same navigation programmatically and in a browser, including embedded sources as discovery expands.
+
+### Completion criteria
+
+#### Explore the same workspace together {#bloom-explore-meta}
+
+Trace a function from the filtered root list through its nested parse and grammar to the shared context and Mermaid kind. Confirm that calling through the child’s host handle reaches the Mermaid instance. Compare the browser and programmatic results on the same fixtures.
+
+- **Anchor coverage:** [A-workspace-exploration](inspection.md#A-workspace-exploration) · `roots`, `selection` — Full; [A-declaration-inspection](inspection.md#A-declaration-inspection) · `source`, `tree`, `independent` — Full; [A-vocabulary-exploration](inspection.md#A-vocabulary-exploration) · `kinds` — Full; [A-inspection-parity](inspection.md#A-inspection-parity) · `declarations`, `instances` — Full; [A-flora-component](component.md#A-flora-component) · `parsed-instance` — Partial: sample components and host forwarding. Broader coverage remains with `bloom-sources`.
+- **Evidence:** Pending. Standalone examples alone leave embedded source mapping untested.
+
+## Milestone 3. Read project declarations {#bloom-sources}
 
 **Identifier:** `bloom-sources`
 
@@ -51,7 +109,7 @@ Authored declaration references resolve independently of the referring file, and
 - **Anchor coverage:** [A-declaration-reference](references.md#A-declaration-reference) · `workspace-path`, `escaping`, `invalid-target` — Partial: authored root references; blossom suffix resolution belongs to later blossoming work; [A-flora-component](component.md#A-flora-component) · `validate-link` — Full; [A-incoming-links](references.md#A-incoming-links) · `comment-owner`, `markdown-owner`, `fenced-content`, `literal-body`, `link-validation` — Full.
 - **Evidence:** Pending. No reference resolver or comment-link extraction results recorded.
 
-## Milestone 2. Check obligations with reviewable evidence {#bloom-evidence}
+## Milestone 4. Check obligations with reviewable evidence {#bloom-evidence}
 
 **Identifier:** `bloom-evidence`
 
@@ -82,7 +140,7 @@ The introductory command sequence works end to end and cannot pass solely becaus
 - **Anchor coverage:** [A-rust-correspondence](verifying-character.md#A-rust-correspondence) · `tagged-struct`, `missing-or-ambiguous`, `tag-is-not-proof` — Full; [A-declaration-obligations](program.md#A-declaration-obligations) · `requirement-evidence`, `failed-obligation` — Full; [A-specification-latitude](program.md#A-specification-latitude) · `alternative-representations`, `explicit-coverage` — Full; [A-evidence-assessment](verification.md#A-evidence-assessment) · `unsupported-claim`, `changed-subject`, `changed-declaration`, `author-check-separation`, `scope` — Full; [A-cli-check](cli.md#A-cli-check) · `clean-project`, `exit-status`, `project-root` — Full; [A-core-requirement](core.md#A-core-requirement) · `assessment` — Full; [A-bloom-entry-points](cli.md#A-bloom-entry-points) · `evidence` — Full; [A-declaration-graph](verification.md#A-declaration-graph) · `nodes`, `labeled-edges`, `criteria` — Full; [A-declaration-graph](verification.md#A-declaration-graph) · `distinct-identities` — Partial: authored declaration and outline identities; source-free blossoms remain deferred; [A-flora-component](component.md#A-flora-component) · `check-context`, `enclosing-outlines`, `incoming-links` — Full; [A-incoming-links](references.md#A-incoming-links) · `verification-boundary` — Full.
 - **Evidence:** Pending. No evidence-authoring or verification results recorded.
 
-## Milestone 3. Check from a Rust test {#bloom-test-integration}
+## Milestone 5. Check from a Rust test {#bloom-test-integration}
 
 **Identifier:** `bloom-test-integration`
 
@@ -110,7 +168,7 @@ The same project and CLI version produce equivalent outcomes through the command
 - **Anchor coverage:** [A-development-workflow](program.md#A-development-workflow) · `equivalent-results`, `check-preserves-evidence` — Full; [A-rust-test-adapter](integrations/rust-testing.md#A-rust-test-adapter) · `existing-tool`, `missing-tool`, `wrong-version`, `failures`, `concurrent-install`, `workspace-project` — Full.
 - **Evidence:** Pending. No adapter or installer results recorded.
 
-## Milestone 4. Present declarations in a book {#bloom-presentation}
+## Milestone 6. Present declarations in a book {#bloom-presentation}
 
 **Identifier:** `bloom-presentation`
 
@@ -148,7 +206,7 @@ Core flora self-specification (`A-core-flora-specification`, all criteria) remai
 Named-list assembly and navigation are deferred until the parse representation supports distributed source spans and the contribution-cycle policy is settled. Cover all criteria of [A-list-contributions](flora.md#A-list-contributions), `A-markdown-declarations` criterion `list-contribution`, and `A-mdbook-presentation` criterion `list-navigation`. Reference implementation work must cover `A-declaration-reference` criteria `local-path` and `identifiers` and the revised escaping rules. These are design obligations with no implementation evidence yet.
 
 
-The [Rust flora SDK](integrations/rust-sdk.md) remains to be scoped into implementation work, separately from the Rust test adapter. Settle the proposed trait surface, shared handles, parse helpers, async dispatch, export helper, and host-service test fixtures, then assemble the documentation flora into a buildable example. Cover all criteria of `A-rust-sdk-vocabulary`, `A-rust-sdk-construction`, `A-rust-sdk-declaration`, `A-rust-sdk-inspection`, and `A-rust-sdk-presentation`, along with `A-rust-flora-sdk` criteria `component`, `typed-answer`, `revision`, `assessment-authority`, `finalization`, and `host-errors`. No SDK implementation or verification evidence is recorded.
+The [Rust flora SDK](integrations/rust-sdk.md) remains to be scoped into implementation work, separately from the Rust test adapter. Settle the proposed trait surface, shared handles, parse helpers, async dispatch, export helper, and host-service test fixtures, then assemble the documentation flora into a buildable example. Cover all criteria of `A-rust-sdk-vocabulary`, `A-rust-sdk-construction`, `A-rust-sdk-declaration`, `A-rust-sdk-inspection`, and `A-rust-sdk-presentation`, along with `A-rust-flora-sdk` criteria `component`, `typed-answer`, `revision`, `assessment-authority`, `finalization`, and `host-errors`. The discovery helper in `flora/sdk` exercises only the first milestone’s vocabulary exports. The full SDK criteria remain unverified.
 
 These milestones focus on the introductory author workflow. Full cross-flora item-list composition (`A-itemlist-context`, including `single-tag` selection of one context, rejection of boolean context expressions, and parent-supplied context values during child instantiation), blossoming (`A-blossoming` and `A-declaration-graph` criterion `verify-every-form`), the breadth of Rust/Mermaid/WIT kind verification, and MCP/agent entry points remain to be scoped into later milestones. Their existing design obligations are retained. Parsing and presentation prototypes must not claim those areas complete from a representative example.
 

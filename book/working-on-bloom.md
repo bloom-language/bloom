@@ -2,6 +2,34 @@
 
 Start with [What is a Bloom program?](program.md) for the core design and [Specifying Rust declarations](character.md) for the worked example. The project phase and section roles live in `anchorbook.toml`. The Markdown files under `book/` are the editable sources. The root `book.toml` configures mdBook.
 
+## Run the vocabulary browser
+
+From the repository root, build the three sample components and start the host.
+
+```sh
+rustup target add wasm32-wasip2
+cargo build --locked --target wasm32-wasip2 -p bloom-core -p bloom-rust -p bloom-mermaid
+cargo run --locked -- serve
+```
+
+Open the printed loopback URL. Follow `rust.function`, then `#core.code` in the body rule, then `mermaid.flowchart`. Switch between **Rules** and **Raw JSON**. The browser reads the entire catalog from `/api/vocabulary`. Use `--port 0` for an available port or pass paths to prebuilt components after `serve` to replace the default set. Restart the host after rebuilding a component.
+
+The [first milestone](roadmap.md#bloom-browse-flora) uses the discovery world in `wit/discovery.wit`. The prototype loads local artifacts directly and does not read manifests or source declarations. The sample grammars illustrate a subset of the languages. The [full WIT draft](component.md#wit-draft) describes later operations.
+
+### Check the prototype
+
+Build the components as above. The browser test requires Node.js and Playwright with Chromium. It starts temporary servers and builds a modified Rust component in a temporary workspace using the cached Cargo dependencies.
+
+```sh
+cargo build --locked
+cargo fmt --all --check
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo test --workspace --locked
+npm install --prefix target/browser-tests playwright@1.66.1
+target/browser-tests/node_modules/.bin/playwright install chromium
+NODE_PATH="$PWD/target/browser-tests/node_modules" node tests/explore.cjs
+```
+
 ## Keeping design documents
 
 The Design documents section of the book preserves the reasoning behind Bloom’s requirements, decisions, and anchors. When picking up a design topic, read its document alongside the records it lists. For example, the [Character discussion](design-documents/character.md) explains how the placement of one intent changes the work we ask a model to do.
