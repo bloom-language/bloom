@@ -154,6 +154,8 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "axum",
+ "bloom-tree",
+ "expect-test",
  "serde",
  "serde_json",
  "tempfile",
@@ -161,6 +163,7 @@ dependencies = [
  "tree-sitter",
  "tree-sitter-generate",
  "tree-sitter-loader",
+ "unindent",
  "wasmtime",
  "wasmtime-wasi",
 ]
@@ -170,6 +173,14 @@ name = "bloom-core"
 version = "0.1.0"
 dependencies = [
  "bloom-sdk",
+]
+
+[[package]]
+name = "bloom-demo"
+version = "0.1.0"
+dependencies = [
+ "bloom-sdk",
+ "bloom-sdk-build",
 ]
 
 [[package]]
@@ -190,7 +201,23 @@ dependencies = [
 name = "bloom-sdk"
 version = "0.1.0"
 dependencies = [
+ "bloom-tree",
+ "serde_json",
  "wit-bindgen",
+]
+
+[[package]]
+name = "bloom-sdk-build"
+version = "0.1.0"
+dependencies = [
+ "tree-sitter-generate",
+]
+
+[[package]]
+name = "bloom-tree"
+version = "0.1.0"
+dependencies = [
+ "serde",
 ]
 
 [[package]]
@@ -511,6 +538,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "dissimilar"
+version = "1.0.11"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "aeda16ab4059c5fd2a83f2b9c9e9c981327b18aa8e3b313f7e6563799d4f093e"
+
+[[package]]
 name = "dunce"
 version = "1.0.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -572,6 +605,16 @@ checksum = "de48cc4d1c1d97a20fd819def54b890cadde72ed3ad0c614822a0a433361be96"
 dependencies = [
  "cfg-if",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "expect-test"
+version = "1.5.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "63af43ff4431e848fb47472a920f14fa71c24de13255a5692e93d4e90302acb0"
+dependencies = [
+ "dissimilar",
+ "once_cell",
 ]
 
 [[package]]
@@ -2074,6 +2117,12 @@ name = "unicode-xid"
 version = "0.2.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ebc1c04c71510c7f702b52b7c350734c9ff1295c464a03335b00bb84fc54f853"
+
+[[package]]
+name = "unindent"
+version = "0.2.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2734a9ebeb5b6c72e53d2d1ef57ad41d1a4a9940fc87439f194d6f007da1bc34"
 
 [[package]]
 name = "url"

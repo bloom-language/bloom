@@ -1,0 +1,16 @@
+{
+  "name": "chart",
+  "rules": {
+    "chart": {
+      "type": "SEQ",
+      "members": [
+        {"type":"STRING","value":"flowchart"},
+        {"type":"STRING","value":"{"},
+        {"type":"STRING","value":"start"},
+        {"type":"STRING","value":"-->"},
+        {"type":"STRING","value":"finish"},
+        {"type":"STRING","value":"}"}
+      ]
+    }
+  }
+}

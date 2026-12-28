@@ -25,12 +25,14 @@ async function inspect(browser, paths, changed) {
     ]);
     const url = line.toString().match(/http:\/\/\S+/)[0];
     const api = await (await page.request.get(url + "/api/vocabulary")).json();
-    assert.deepEqual(api.flora, ["core", "mermaid", "rust"]);
-    assert.deepEqual(api.contexts["core.code"].supported_by, ["mermaid.flowchart"]);
+    assert.deepEqual(api.flora, ["core","demo", "mermaid", "rust"]);
+    assert.deepEqual(api.contexts["core.code"].supported_by, ["demo.chart","mermaid.flowchart"]);
     assert.deepEqual(api.contexts["core.code"].used_by, ["rust.function"]);
     const expected = {
       "core.spec-requirement": "core/src/requirement.json",
       "rust.function": "rust/src/function.json",
+      "demo.functions": null,
+      "demo.chart": "demo/src/chart.json",
       "rust.struct": "rust/src/struct.json",
       "mermaid.flowchart": "mermaid/src/flowchart.json",
       "mermaid.sequence-diagram": "mermaid/src/sequence.json",
@@ -53,7 +55,7 @@ async function inspect(browser, paths, changed) {
       await page.getByText("All flora").click();
     }
     for (const [id, file] of Object.entries(expected)) {
-      const grammar = JSON.parse(read("flora/" + file));
+      const grammar = file ? JSON.parse(read("flora/" + file)) : api.kinds[id].grammar;
       if (changed && id === "rust.function") grammar.rules.function.members[1].value = "fun";
       if (id === "rust.flowchart") swapName(grammar);
       if (changed && id === "mermaid.flowchart") addNestedStruct(grammar);
@@ -74,7 +76,7 @@ async function inspect(browser, paths, changed) {
     await follow("rust.function");
     const editor = main.locator("textarea");
     const keyword = changed ? "fun" : "fn";
-    const source = keyword + " load() { flowchart { a[🌿] --> finish } }";
+    const source = keyword + " load() {\n  flowchart { a[🌿] --> finish }\n}";
     await editor.fill(source);
     await main.locator("output.valid").waitFor();
     const response = await page.request.post(url + "/api/parse", {data:{kind:"rust.function",source}});
@@ -89,7 +91,7 @@ async function inspect(browser, paths, changed) {
     assert.equal(child.kind, "mermaid.flowchart");
     const exported = text => changed ? "Guest: " + text : text;
     assert.equal(child.contents, exported("a[🌿] --> finish"));
-    assert.ok(root.contents.endsWith("mermaid.flowchart #2: " + child.contents));
+    assert.ok(root.contents.endsWith("mermaid.flowchart: " + child.contents));
     assert.equal(nodes[child.node].kind, child.kind);
     await main.getByRole("button", {name:"Declarations", exact:true}).click();
     await main.locator(".declarations button").filter({hasText:"mermaid.flowchart"}).click();
@@ -98,7 +100,25 @@ async function inspect(browser, paths, changed) {
     await main.getByText("Show in parse tree →").click();
     assert.equal(await editor.evaluate(e => e.value.slice(e.selectionStart,e.selectionEnd)), "flowchart { a[🌿] --> finish }");
     const parse = async (kind, source) => (await page.request.post(url + "/api/parse", {data:{kind,source}})).json();
-    const pairSource = keyword+" f() { flowchart { a --> b } flowchart { c --> d } }";
+    const ambiguous = keyword + " f() {\n  flowchart { start --> finish }\n}";
+    const conflict = await parse("rust.function", ambiguous);
+    assert.deepEqual(conflict.diagnostics[0].candidates, ["demo.chart","mermaid.flowchart"]);
+    assert.deepEqual(conflict.declarations, []);
+    await editor.fill(ambiguous);
+    await main.locator(".diagnostic").click();
+    assert.match(await main.locator(".diagnostic").textContent(), /demo.chart, mermaid.flowchart/);
+    assert.equal(await editor.evaluate(e=>e.value.slice(e.selectionStart,e.selectionEnd)), "flowchart { start --> finish }");
+    const selected = await parse("rust.function", ambiguous.replace("flowchart { start --> finish }",":::{bloom} mermaid.flowchart\n  flowchart { start --> finish }\n  :::"));
+    assert.equal(selected.declarations[1].kind, "mermaid.flowchart");
+    const same = "flowchart { a[🌿] --> b }";
+    const duplicates = keyword+" f() {\n  "+same+"\n\n  "+same+"\n}";
+    const repeated = await parse("rust.function", duplicates);
+    assert.equal(repeated.construction_error, null);
+    assert.deepEqual(repeated.parses.map(p=>p.parent_row),[null,0,0]);
+    assert.deepEqual(repeated.parses.slice(1).map(p=>p.start),
+      [Buffer.from(duplicates).indexOf(same),Buffer.from(duplicates).lastIndexOf(same)]);
+    assert.equal((await parse("rust.function", duplicates.replace("\n\n","\n"))).valid,false);
+    const pairSource = keyword+" f() {\n  flowchart { a --> b }\n\n  flowchart { c --> d }\n}";
     const pair = await parse("rust.function", pairSource);
     assert.equal(pair.construction_error, null);
     // The disposable Rust guest returns its buds in reverse syntax order.
@@ -129,11 +149,16 @@ async function inspect(browser, paths, changed) {
       const alternate = await parse("rust.flowchart", identical);
       assert.equal(ordinary.declarations[0].name, "Example");
       assert.equal(alternate.declarations[0].name, "struct");
-      const nested = await parse("rust.function","fun outer() { flowchart { struct Back { x: T, } } }");
+      const nested = await parse("rust.function","fun outer() {\n  flowchart {\n    struct Back { x: T, }\n  }\n}");
       assert.equal(nested.construction_error,null);
       assert.deepEqual(nested.declarations.map(d=>[d.kind,d.name,d.parent,d.context]), [
         ["rust.function","outer",null,null],["mermaid.flowchart",null,1,"core.code"],["rust.struct","Back",2,"rust.code"]
       ]);
+      assert.deepEqual(nested.declarations[2].options, [["subject","outer"]]);
+      assert.match(nested.declarations[2].contents, /subject=outer/);
+      const forged = await parse("rust.function", "fun forge() {\n  flowchart { a --> b }\n}");
+      assert.match(forged.construction_error, /Modified or unknown embedding/);
+      assert.deepEqual(forged.declarations, []);
       const failed = await parse("rust.function","fun reject() {}");
       assert.equal(failed.valid,true);
       assert.match(failed.construction_error,/guest rejected example/);
@@ -173,6 +198,48 @@ async function inspect(browser, paths, changed) {
       await follow("rust.struct");
       await main.locator("#rule-struct").waitFor();
     }
+    const shorthand = "functions load, save, reset";
+    const expansion = await parse("demo.functions", shorthand);
+    assert.equal(expansion.valid, true);
+    if (changed) {
+      // Only the loaded grammar changed. Generated "fn" is no longer legal.
+      assert.match(expansion.construction_error, /Syntax error in generated rust.function/);
+      assert.deepEqual(expansion.declarations, []);
+    } else {
+      const generated = await parse("demo.functions", "functions nested with charts");
+      assert.equal(generated.construction_error, null);
+      const [, generatedFn, generatedChart] = generated.declarations;
+      assert.equal(generatedChart.kind, "mermaid.flowchart");
+      assert.equal(generatedChart.generated.source, "flowchart { a --> b }");
+      assert.equal(generatedChart.generated.source_id, generatedFn.generated.source_id);
+      assert.equal(generatedChart.node, null);
+      assert.equal(generatedChart.parent, generatedFn.identity);
+      assert.equal(expansion.construction_error, null);
+      const [group, ...functions] = expansion.declarations;
+      assert.equal(group.generated, null);
+      assert.deepEqual(group.buds, [2,3,4]);
+      assert.deepEqual(functions.map(f=>f.name), ["load","save","reset"]);
+      for (const f of functions) {
+        assert.equal(f.parent, group.identity);
+        assert.equal(f.kind, "rust.function");
+        assert.equal(f.component, f.name);
+        assert.equal(f.node, null);
+        assert.equal(f.generated.source, "fn "+f.name+"() {}");
+        assert.deepEqual(f.generated.nodes, (await parse(f.kind,f.generated.source)).nodes);
+      }
+      await page.getByText("All flora").click();
+      await follow("demo.functions");
+      await main.locator("output.valid").waitFor();
+      await main.getByRole("button", {name:"Declarations", exact:true}).click();
+      await main.getByRole("button", {name:/rust.function save .*Generated/}).click();
+      assert.equal(await main.locator(".reveal").count(),0);
+      await main.locator(".declarations summary").click();
+      const generatedEditor = main.getByLabel("Generated source");
+      assert.equal(await generatedEditor.inputValue(), "fn save() {}");
+      await main.locator('.declarations .tree button[title="save"]').click();
+      assert.equal(await generatedEditor.evaluate(e=>e.value.slice(e.selectionStart,e.selectionEnd)), "save");
+      assert.equal(await main.locator("#source").inputValue(), shorthand);
+    }
     assert.deepEqual(errors, []);
   } finally {
     server.kill();
@@ -194,9 +261,10 @@ async function test() {
   const browser = await chromium.launch();
   const temp = mkdtempSync(join(tmpdir(), "bloom-test-"));
   try {
-    await inspect(browser, [], false);
+    const component = name => join(wasm(target),"bloom_"+name+".wasm");
+    await inspect(browser, ["core","rust","mermaid","demo"].map(component), false);
     // Rebuild disposable guests. Leave both the original sources and host intact.
-    for (const dir of ["wit", "flora/sdk", "flora/rust", "flora/mermaid"]) cpSync(dir, join(temp,dir), {recursive:true});
+    for (const dir of ["wit", "flora/tree", "flora/sdk", "flora/rust", "flora/mermaid"]) cpSync(dir, join(temp,dir), {recursive:true});
     writeFileSync(join(temp,"Cargo.toml"), '[workspace]\nmembers=["flora/*"]\nresolver="3"\n');
     cpSync("Cargo.lock",join(temp,"Cargo.lock"));
     const edit = (name, transform) => {
@@ -215,6 +283,33 @@ async function test() {
       }]
     }]`).replace(/(name: "struct",\s*supports: )&\[\]/, '$1&[("rust","code")]'));
     edit("lib.rs", s => s.replace("Ok(Instance {", 'children.reverse(); if name == "reject" {return Err("guest rejected example".into())} Ok(Instance {'));
+    edit("lib.rs", s => s.replace("for embedded in input.embedded() {", `
+      if let Some(option) = input.options.first() {
+        contents.push_str(&format!(" {}={}", option.key.text, option.value.text));
+      }
+      let cloned=parent.clone();
+      if cloned!=parent || cloned.hash()!=parent.hash() {return Err("Identity clone changed".into())}
+      if let ParseOrigin::Absolute(loc)=input.handle.span().origin {
+          if loc.label()!="editor" {return Err("Expected editor".into())}
+      }
+      if input.handle.embedded_node(&input.nodes[0]).is_ok(){return Err("Root became an embedding".into())}
+      if input.handle.subtree_from_path(&[1]).is_ok() { return Err("Identifier became a parse tree".into()); }
+      for embedded in input.embedded() {
+        if name == "forge" {
+          let mut forged=embedded.clone();
+          forged.end+=1;
+          input.handle.embedded_node(&forged)?;
+        }
+        let path=input.handle.subtree_from_path(&[3,1])?;
+        if path.grammar().json()!=bloom.grammar_for(&VocabularyKind::qualified("mermaid.flowchart")?)?.json() {
+            return Err("Incorrect embedding grammar".into());
+        }
+        let span=input.handle.embedded_node(embedded)?.span();
+        let ParseOrigin::Parent(origin)=span.origin else {return Err("Expected relative origin".into())};
+        if origin.json()!=input.handle.json() || span.start as usize!=embedded.input_range().start || span.end as usize!=embedded.input_range().end {
+            return Err("Incorrect origin".into());
+        }
+    `));
     const mermaid = join(temp,"flora/mermaid/src");
     const grammar = JSON.parse(read(join(mermaid,"flowchart.json")));
     addNestedStruct(grammar);
@@ -222,11 +317,13 @@ async function test() {
     const guest = join(mermaid,"lib.rs");
     writeFileSync(guest,read(guest).replace("_: &BloomContext", "bloom: &BloomContext")
       .replace("contents: statements,", 'contents: format!("Guest: {statements}"),')
-      .replace("children: vec![]", "children: input.embedded().map(|c|bloom.instantiate_child(c.slot)).collect::<Result<_,_>>()?"));
+      .replace("Ok(Instance {", "let parent = ids.fresh(None)?; Ok(Instance {")
+      .replace("identity: ids.fresh(None)?", "identity: parent.clone()")
+      .replace("children: Buds::default()", 'children: input.embedded().map(|c|bloom.instantiate_embedded(&parent, &input.handle.embedded_node(c)?,c, &[LinkOption::new("subject","outer")])).collect::<Result<Vec<_>,_>>()?.into()'));
     execFileSync("cargo", ["build","--offline","--target","wasm32-wasip2","-p","bloom-rust","-p","bloom-mermaid"],
       { cwd:temp, env:{...process.env,CARGO_TARGET_DIR:join(temp,"target")}, stdio:"inherit" });
     await inspect(browser, [join(wasm(join(temp,"target")),"bloom_rust.wasm"),
-      join(wasm(join(temp,"target")),"bloom_mermaid.wasm"), join(wasm(target),"bloom_core.wasm")], true);
+      join(wasm(join(temp,"target")),"bloom_mermaid.wasm"), component("core"),component("demo")], true);
     console.log("Vocabulary, browser navigation and component replacement passed.");
   } finally {
     await browser.close();

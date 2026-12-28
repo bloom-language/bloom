@@ -10,7 +10,11 @@ use wasmtime::{
 };
 use wasmtime_wasi::{WasiCtx, WasiCtxView, WasiView};
 
-wasmtime::component::bindgen!({ path: "wit", world: "discovery" });
+wasmtime::component::bindgen!({ path: "wit", world: "discovery", with: {
+    "bloom:flora/construction.parse-tree": construction::View,
+    "bloom:flora/construction.grammar": construction::Syntax,
+    "bloom:flora/construction.absolute-parse-location": construction::Location,
+} });
 
 struct State {
     ctx: WasiCtx,
@@ -97,7 +101,14 @@ fn load(linker: &Linker<State>, component: &Component, catalog: &mut Catalog) ->
             .into_iter()
             .map(|id| format!("{}.{}", id.flora, id.name))
             .collect();
-        let raw = kind.call_grammar_json(&mut store, handle)?;
+        let resource = kind
+            .call_grammar(
+                &mut store,
+                handle,
+                wasmtime::component::Resource::new_borrow(0),
+            )?
+            .map_err(anyhow::Error::msg)?;
+        let raw = store.data_mut().table.delete(resource)?.json;
         let grammar = serde_json::from_str(&raw)
             .with_context(|| format!("Invalid grammar JSON for {owner}.{name}"))?;
         handle.resource_drop(&mut store)?;

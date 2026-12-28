@@ -1,6 +1,8 @@
 const samples = {
+  "demo.chart": "flowchart { start --> finish }",
+  "demo.functions": "functions load, save, reset",
   "core.spec-requirement": "req config ''Store the configuration.''",
-  "rust.function": "fn load() -> Config {\n    flowchart {\n        start --> finish\n    }\n}",
+  "rust.function": "fn load() -> Config {\n    flowchart {\n        start --> done\n    }\n}",
   "rust.struct": "struct Point {\n    x: i32,\n    y: i32,\n}",
   "mermaid.flowchart": "flowchart {\n    a[Start] --> b[Finish]\n}",
   "mermaid.sequence-diagram": "sequenceDiagram {\n    Alice ->> Bob: Hello\n}",
@@ -67,13 +69,17 @@ export function example(kind) {
         if (controller.signal.aborted) return;
         status.className = result.valid ? "valid" : "invalid";
         status.textContent = result.valid ? "Parsed" : "Syntax error";
-        showTree(tree, source, result.nodes);
+        showTree(tree, source, result.nodes, result.diagnostics);
+        if (result.diagnostics.length) {
+          status.textContent = result.diagnostics.some(d => d.candidates.length) ? "Ambiguous" : "No match";
+        }
         if (result.construction_error) {
           status.className = "invalid";
           status.textContent = "Build failed";
           declarations.textContent = result.construction_error;
         } else if (!result.valid) {
-          declarations.textContent = "Fix the syntax errors in the parse tree to construct declarations.";
+          declarations.textContent = result.diagnostics.map(d => d.message).join("\n") ||
+            "Fix the syntax errors in the parse tree to construct declarations.";
         } else {
           showHierarchy(declarations, result.declarations, index => {
             showDeclarations(false);
@@ -100,7 +106,7 @@ export function example(kind) {
   return panel;
 }
 
-function showTree(tree, source, nodes) {
+function showTree(tree, source, nodes, diagnostics = []) {
   // Tree-sitter uses UTF-8 bytes. Textarea selections count UTF-16 code units.
   const offsets = [0];
   let bytes = 0, units = 0;
@@ -118,6 +124,13 @@ function showTree(tree, source, nodes) {
     const from = offsets[node.start], to = offsets[node.end];
     const label = node.named ? node.kind : JSON.stringify(node.kind);
     row.textContent = (node.missing ? "Missing " : "") + (node.field ? node.field + ": " : "") + label;
+    const diagnostic = node.context && diagnostics.find(d => d.start === node.start && d.end === node.end);
+    if (diagnostic) {
+      row.className = "problem diagnostic";
+      row.textContent = diagnostic.message;
+    } else if (node.target) {
+      row.textContent += " → " + node.target;
+    }
     const span = document.createElement("small");
     span.textContent = node.start + "–" + node.end;
     span.title = "UTF-8 byte range, end exclusive";
@@ -147,6 +160,7 @@ function showHierarchy(container, items, reveal) {
     depths.set(item.identity, depth);
     row.style.paddingLeft = (8 + 14 * depth) + "px";
     row.textContent = (depth ? "↳ " : "") + item.kind + (item.name ? " " + item.name : "") + "  #" + item.identity;
+    if (item.generated) row.textContent += " · Generated";
     rows.append(row);
     row.onclick = () => {
       rows.querySelector(".active")?.classList.remove("active");
@@ -155,6 +169,9 @@ function showHierarchy(container, items, reveal) {
         <h3>Contents</h3><code></code>`;
       const fields = detail.querySelector("dl");
       for (const [label, value] of [
+        ["Origin", item.generated ? "Generated" : "Authored"],
+        ...(item.component ? [["Address", item.component]] : []),
+        ...item.options.map(([key, value]) => ["#" + key, value]),
         ["Identity", "#" + item.identity],
         ["Name", item.name ?? "Anonymous"],
         ["Kind", item.kind],
@@ -176,7 +193,19 @@ function showHierarchy(container, items, reveal) {
         fields.append(term, description);
       }
       detail.querySelector("code").textContent = item.contents;
-      detail.querySelector(".reveal").onclick = () => reveal(item.node);
+      const button = detail.querySelector(".reveal");
+      if (item.generated) {
+        const generated = document.createElement("details");
+        generated.innerHTML = `<summary>Generated source and parse tree</summary>
+          <textarea readonly aria-label="Generated source" spellcheck="false"></textarea>
+          <div class="tree"></div>`;
+        button.replaceWith(generated);
+        const source = generated.querySelector("textarea");
+        source.value = item.generated.source;
+        showTree(generated.querySelector(".tree"), source, item.generated.nodes);
+      } else {
+        button.onclick = () => reveal(item.node);
+      }
     };
   }
   rows.firstChild?.click();

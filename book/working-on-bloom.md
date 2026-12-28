@@ -4,11 +4,11 @@ Start with [What is a Bloom program?](program.md) for the core design and [Speci
 
 ## Run the vocabulary browser
 
-From the repository root, build the three sample components and start the host.
+From the repository root, build the three sample components and optional demo and start the host.
 
 ```sh
 rustup target add wasm32-wasip2
-cargo build --locked --target wasm32-wasip2 -p bloom-core -p bloom-rust -p bloom-mermaid
+cargo build --locked --target wasm32-wasip2 -p bloom-core -p bloom-rust -p bloom-mermaid -p bloom-demo
 cargo run --locked -- serve
 ```
 
@@ -17,14 +17,51 @@ Open the printed loopback URL. Follow `rust.function`, then `#core.code` in the 
 The example editor needs a C compiler on the host. On first use of a kind, Bloom generates a native Tree-sitter parser from the loaded grammar in a temporary directory and caches it for the server session. Use trusted local components. To try the same operation programmatically, send up to 32 KiB of example text.
 
 ```sh
-curl --json '{"kind":"rust.function","source":"fn load() { flowchart { a --> b } }"}' http://127.0.0.1:3000/api/parse
+curl --json '{"kind":"rust.function","source":"fn load() {\n  flowchart { a --> b }\n}"}' http://127.0.0.1:3000/api/parse
 ```
 
-The response contains `valid` and a preorder list of nodes with depth, kind, field, named status, half-open UTF-8 byte ranges and error and missing flags. A recovered tree with syntax errors has `valid: false`.
+The response contains `valid` and a preorder list of nodes with depth, kind, field, named status, half-open UTF-8 byte ranges and error and missing flags. The flattened `nodes` use editor coordinates. In `parses`, each independent parse records its root row, grammar and range relative to `parent_row` or the root input. `diagnostics` reports unmatched or ambiguous paragraphs and candidate names. A recovered tree with syntax errors has `valid: false`.
 
-A valid example also returns `declarations` in the order obtained by following buds. Each entry gives its request-local identity, kind, optional name, parent, context, contents, bud identities and zero-based index into `nodes`. A constructor failure sets `construction_error` and leaves `declarations` empty. The playground limits construction to 16 levels and 64 instances per example.
+A valid example also returns `declarations` in the order obtained by following buds. Each entry gives its request-local identity, kind, optional name, parent, context, contents, bud identities and any address component and context options. For authored declarations, `node` indexes the submitted tree from zero. For generated declarations, `node` is null and `generated` contains the generated source and nodes with local byte ranges. A constructor failure sets `construction_error` and leaves `declarations` empty. The playground limits construction to 16 levels, 64 instances and 64 generated parse requests per example, each with up to 32 KiB of input.
 
-Rebuild all three components after changes to `wit/discovery.wit`. This prototype world extends [vocabulary discovery](roadmap.md#bloom-browse-flora) with typed snapshots, a borrowed directory and construction context, and separate host and guest declaration resources. The prototype loads local artifacts directly and does not read manifests or source declarations. The sample grammars illustrate a subset of the languages. The [full WIT draft](component.md#wit-draft) describes later operations.
+Rebuild the components after changes to `wit/discovery.wit`. This prototype world extends [vocabulary discovery](roadmap.md#bloom-browse-flora) with host grammar and parse-tree resources, a borrowed directory and construction context, and separate host and guest declaration resources. The prototype loads local artifacts directly. It does not discover manifests or project declarations. The sample grammars illustrate a subset of the languages. The [full WIT draft](component.md#wit-draft) describes later operations.
+
+### Try the demo flora
+
+Run the following command from the repository root after building all four components.
+
+```sh
+cargo run --locked -- serve --demo
+```
+
+Open `demo.functions` and enter `functions load, save with charts`. Inspect the generated functions and their embedded charts in **Declarations**. Open `rust.function` and change `done` to `finish` in the default sample. Both `demo.chart` and `mermaid.flowchart` now match. Select the diagnostic to highlight the paragraph. Restrict it to Mermaid by replacing the paragraph with the following section.
+
+```text
+    :::{bloom} mermaid.flowchart
+    flowchart { start --> finish }
+    :::
+```
+
+### Review progress through integration tests
+
+Use Rust integration tests as the primary way to review implementation progress. At the start of each milestone, draft integration tests for review before implementing the behavior. Show what an author writes, the command they run, and the result they should see. Revisit those same tests when assessing the milestone. When reporting progress, link the relevant tests, show the key inputs and assertions, and say what passed and what remains untested. Supplement these examples with focused checks for properties the CLI cannot demonstrate, such as parser provenance or browser navigation.
+
+Use `.expect_declarations(...)` to show the declaration hierarchy in bud order. The helper checks identities and parent links and shows leaf contents with a `|` prefix. Use `.expect_parses(...)` to show each grammar and its half-open byte range relative to the enclosing parse or root input. Keep direct `.json()?` assertions for details those views omit, such as generated source identities and diagnostic candidates.
+
+### Test a single example
+
+Run `cargo run --locked -- parse rust.function src/lib.rs` with a file containing one example of the selected kind. The command accepts the same component paths or `--demo` as `serve`. It prints the same JSON as `/api/parse`. Invalid parses and construction failures produce JSON and a failing exit status. Command errors go to stderr.
+
+The Rust integration tests in `tests/examples.rs` need the Wasm target and a C compiler. Run all of them or select one by name.
+
+```sh
+cargo nextest run --locked -p bloom --test examples
+cargo nextest run --locked -p bloom resolve_ambiguity_by_editing_the_file
+```
+
+Each `BloomFixture` writes its files under a fresh temporary directory. Multiline strings lose common indentation. Use `.flora(["core", "rust", "mermaid"])` to build those packages in this checkout and pass Cargo’s reported component paths to the command. Only the build invokes Cargo. Bloom runs in the test process with an explicit working directory and captured output.
+
+Use `.run(args)` for a single invocation. Use `.build()?` to keep the directory, then alternate `workspace.write(path, text)?` and `workspace.run(args)?`. Each invocation loads a fresh engine. These tests exercise edits on disk without testing incremental reuse. Review inline snapshots after updating a selected test with `UPDATE_EXPECT=1`.
 
 ### Check the prototype
 
@@ -35,6 +72,7 @@ cargo build --locked
 cargo fmt --all --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked
+cargo nextest run --workspace --locked
 npm install --prefix target/browser-tests playwright@1.66.1
 target/browser-tests/node_modules/.bin/playwright install chromium
 NODE_PATH="$PWD/target/browser-tests/node_modules" node tests/explore.cjs

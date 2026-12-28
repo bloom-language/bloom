@@ -85,7 +85,7 @@
 
 
 > **`D-tree-sitter-parser`**: **Use upstream Tree-sitter to generate and run example parsers**
-> Choice: For `bloom serve` examples, use the unmodified upstream Tree-sitter generator and runtime. Bloom composes the selected flora grammars, lowers Bloom-specific syntax and maps generated rule names back to the vocabulary. Tree-sitter owns parser generation, parsing and error recovery.
+> Choice: For `bloom serve` examples, use the unmodified upstream Tree-sitter generator and runtime. Bloom lowers each kind independently. A shared cover scanner locates paragraphs without consulting candidate grammars. Bloom tries each eligible grammar on the same extent and requires exactly one complete reading, including recursively selected children. Tree-sitter owns parser generation, parsing and error recovery.
 > Requirements: `R-workspace-inspection`; `R-flora-vocabulary`
 > Rationale: A flora author needs to see how upstream Tree-sitter interprets the grammar. An internal fork could silently change which examples parse or how errors recover.
 > Alternatives:
@@ -93,7 +93,7 @@
 > Reconsider when: A required grammar feature cannot be lowered to upstream Tree-sitter.
 
 > **`D-flora-grammar-format`**: **Exchange kind grammars as Bloom-defined JSON**
-> Choice: Use Tree-sitter’s `grammar.json` as the base syntax and reserve the `paragraphs[` prefix in symbol references for Bloom declaration lists selecting a single context. Bloom owns the dialect and lowers these references when composing grammars. The author-facing grammar vocabulary also supports singular declaration embedding and Markdown units; their exact JSON encoding remains to be finalized without changing these semantics.
+> Choice: Use Tree-sitter’s `grammar.json` as the base syntax and reserve the `paragraphs[` prefix in symbol references for Bloom declaration lists selecting a single context. Bloom lowers these references to cover tokens. Flora create host grammar resources from JSON. A build helper can evaluate a trusted Tree-sitter JavaScript grammar before packaging the component. The author-facing grammar vocabulary also supports singular declaration embedding and Markdown units; their exact JSON encoding remains to be finalized without changing these semantics.
 > Requirements: `R-flora-vocabulary`; `R-cross-flora-contexts`
 > Rationale: A flora author can express a context at its use site. The component can transmit a single grammar value before it knows which other flora will supply matching items.
 > Alternatives:

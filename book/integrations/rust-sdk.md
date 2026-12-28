@@ -65,7 +65,7 @@ trait Kind {
 }
 ```
 
-`Grammar` hides the JSON transport used by WIT `grammar-json`. The SDK offers Tree-sitter-style grammar constructors with a Bloom composition point selecting a single context:
+`Grammar` wraps a host resource created with `bloom-context.create-grammar-from-json`. A build script can call `bloom_sdk_build::grammar("grammar.js", "grammar.json")` to evaluate trusted JavaScript with upstream Tree-sitter and write the result into Cargo’s output directory. Embed that JSON in the component. JavaScript execution stays at build time. The SDK offers Tree-sitter-style grammar constructors with a Bloom composition point selecting a single context:
 
 ```rust,ignore
 field("body", declarations_list(context("core", "code")))

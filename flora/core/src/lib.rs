@@ -27,6 +27,6 @@ fn requirement(_: &BloomContext, ids: &Directory, input: &Snapshot) -> Result<In
             .and_then(|s| s.strip_suffix("''"))
             .ok_or("Expected quoted intent")?
             .into(),
-        children: vec![],
+        children: Buds::default(),
     })
 }

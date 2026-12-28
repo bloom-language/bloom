@@ -1,0 +1,14 @@
+[package]
+name = "bloom-demo"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+bloom-sdk = { version = "0.1.0", path = "../sdk" }
+
+[build-dependencies]
+bloom-sdk-build = { version = "0.1.0", path = "../sdk-build" }
+
+[lib]
+crate-type = ["cdylib"]

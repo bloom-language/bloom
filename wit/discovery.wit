@@ -1,64 +1,85 @@
 package bloom:flora;
 
-/// Handles live for one example. A slot identifies one direct embedded parse.
+/// Handles live for one example.
 interface construction {
+    enum ordering { less-than, equal-to, greater-than }
     record entry {
-        parent: option<u32>,
+        parent: option<fresh-id>,
         name: option<string>,
     }
+    resource fresh-id {
+        ord: func(other: borrow<fresh-id>) -> ordering;
+        hash: func() -> u64;
+        clone: func() -> fresh-id;
+    }
     resource directory {
-        fresh: func(name: option<string>) -> result<u32, string>;
-        lookup: func(id: u32) -> option<entry>;
+        fresh: func(name: option<string>) -> result<fresh-id, string>;
+        lookup: func(id: borrow<fresh-id>) -> option<entry>;
     }
 
     resource declaration {
-        identity: func() -> u32;
+        identity: func() -> fresh-id;
         contents: func() -> result<string, string>;
         clone: func() -> declaration;
     }
 
+    resource grammar {
+        json: func() -> string;
+    }
+    resource absolute-parse-location {
+        /// Diagnostic name of an editor buffer or generated source.
+        label: func() -> string;
+    }
+    variant parse-origin {
+        parent(parse-tree),
+        absolute(absolute-parse-location),
+    }
+    record parse-span {
+        origin: parse-origin,
+        start: u32,
+        end: u32,
+    }
+    resource parse-tree {
+        json: func() -> string;
+        grammar: func() -> grammar;
+        span: func() -> parse-span;
+        clone: func() -> parse-tree;
+        /// Only a selected embedded declaration can yield a tree.
+        subtree-from-path: func(path: list<u32>) -> result<parse-tree, string>;
+        subtree-from-json: func(embedding: string) -> result<parse-tree, string>;
+    }
+    record vocabulary-kind { flora: string, kind: list<string> }
+    record context-id { flora: string, name: string }
+    record option-name { text: string }
+    record option-value { text: string }
+    record link-option { key: option-name, value: option-value }
+
     resource bloom-context {
-        instantiate-child: func(slot: u32) -> result<declaration, string>;
+        create-grammar-from-json: func(json: string) -> result<grammar, string>;
+        grammar-for: func(target: vocabulary-kind) -> result<grammar, string>;
+        parse: func(grammar: borrow<grammar>, source: string) -> result<parse-tree, string>;
+
+        /// Flora can request children eagerly or during lazy bud enumeration.
+        /// Repeated enumeration must preserve the same logical identities.
+        instantiate-child: func(
+            target: vocabulary-kind,
+            input: borrow<parse-tree>,
+            parent: borrow<fresh-id>,
+            component: option<string>,
+            context: option<context-id>,
+            options: list<link-option>,
+        ) -> result<declaration, string>;
     }
 }
 
 interface kinds-and-contexts {
-    use construction.{directory, declaration, bloom-context};
-
-    record embedded {
-        slot: u32,
-        target: string,
-        context: string,
-    }
-
-    /// Preorder, with byte ranges relative to this declaration's source.
-    record parse-node {
-        depth: u32,
-        kind: string,
-        field: option<string>,
-        named: bool,
-        start: u32,
-        end: u32,
-        child: option<embedded>,
-    }
-
-    record snapshot {
-        source: string,
-        nodes: list<parse-node>,
-        parent: option<u32>,
-        context: option<string>,
-    }
+    use construction.{directory, declaration, bloom-context, grammar, parse-tree, fresh-id, context-id, link-option};
 
     resource flora-declaration {
-        identity: func() -> u32;
+        identity: func() -> fresh-id;
         name: func() -> option<string>;
         contents: func() -> result<string, string>;
-        buds: func() -> list<declaration>;
-    }
-
-    record context-id {
-        flora: string,
-        name: string,
+        buds: func(bloom: borrow<bloom-context>) -> result<list<declaration>, string>;
     }
 
     record context-option {
@@ -76,11 +97,14 @@ interface kinds-and-contexts {
         name: func() -> string;
         contexts: func() -> list<context-id>;
         /// Bloom's Tree-sitter grammar.json dialect.
-        grammar-json: func() -> string;
+        grammar: func(bloom: borrow<bloom-context>) -> result<grammar, string>;
         instantiate: func(
             bloom: borrow<bloom-context>,
             ids: borrow<directory>,
-            input: snapshot,
+            parent: option<fresh-id>,
+            context: option<context-id>,
+            options: list<link-option>,
+            input: borrow<parse-tree>,
         ) -> result<flora-declaration, string>;
     }
 

@@ -359,10 +359,30 @@ interface inspection {
         text: string,
     }
 
-    /// Input tree in the selected kind's schema, parsed from source or synthesized.
-    /// An embedded declaration carries its selected vocabulary kind and subtree.
-    record parsed-json {
-        text: string,
+    resource grammar {
+        json: func() -> string;
+    }
+    resource absolute-parse-location {
+        /// Diagnostic name of an editor buffer or generated source.
+        label: func() -> string;
+    }
+    variant parse-origin {
+        parent(parse-tree),
+        absolute(absolute-parse-location),
+    }
+    record parse-span {
+        origin: parse-origin,
+        start: u32,
+        end: u32,
+    }
+    resource parse-tree {
+        json: func() -> string;
+        grammar: func() -> grammar;
+        span: func() -> parse-span;
+        clone: func() -> parse-tree;
+        /// Only a selected embedded declaration can yield a tree.
+        subtree-from-path: func(path: list<u32>) -> result<parse-tree, string>;
+        subtree-from-json: func(embedding: string) -> result<parse-tree, string>;
     }
 
     record vocabulary-kind {
@@ -399,13 +419,15 @@ interface inspection {
     }
 
     resource bloom-context {
-        /// During construction the parent requests a child by kind path and tree.
-        /// The host calls the selected component's kind.instantiate, retains its
-        /// returned flora-declaration, and returns a host handle for that instance.
-        /// Other contexts reject construction. A failed request returns no child.
+        create-grammar-from-json: func(json: string) -> result<grammar, string>;
+        grammar-for: func(target: vocabulary-kind) -> result<grammar, string>;
+        parse: func(grammar: borrow<grammar>, source: string) -> result<parse-tree, string>;
+
+        /// Flora can request children eagerly or during lazy bud enumeration.
+        /// Repeated enumeration must preserve the same logical identities.
         instantiate-child: func(
             target: vocabulary-kind,
-            input: parsed-json,
+            input: borrow<parse-tree>,
             parent: borrow<fresh-id>,
             /// Optional stable address component beneath this parent.
             component: option<string>,
@@ -530,7 +552,7 @@ interface verification {
 
 /// The contexts and kinds a flora makes available to Bloom.
 interface kinds-and-contexts {
-    use inspection.{bloom-context, flora-name, context-id, context-name, parsed-json};
+    use inspection.{bloom-context, flora-name, context-id, context-name, grammar, parse-tree};
     use declarations.{flora-declaration};
     use directory.{directory};
     use graph.{node-id, link-option, option-name, natural-language};
@@ -568,7 +590,7 @@ interface kinds-and-contexts {
         contexts: func() -> list<context-id>;
 
         /// Bloom's grammar.json dialect. Item lists appear inline as SYMBOL names.
-        grammar-json: func() -> grammar-json;
+        grammar: func(bloom: borrow<bloom-context>) -> result<grammar, string>;
 
         /// Whether this kind supplies a blossom rule.
         can-blossom: func() -> bool;
@@ -592,14 +614,8 @@ interface kinds-and-contexts {
             options: list<link-option>,
 
             /// Input tree for this kind, including for a generated declaration.
-            input: parsed-json,
+            input: borrow<parse-tree>,
         ) -> result<flora-declaration, string>;
-    }
-
-    /// A JSON string in Bloom's grammar.json dialect.
-    /// Item lists appear inline as SYMBOL names.
-    record grammar-json {
-        text: string
     }
 
     /// A "flora"

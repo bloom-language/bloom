@@ -18,7 +18,7 @@ The `wasm.wit` kind makes Bloom itself an interesting subject for specification.
 
 In `struct Character`, the kind is `rust.struct` and the declaration name is `Character`. In a function containing two anonymous `flowchart { … }` declarations, both diagrams have the same kind and enclosing implementation outline. Each diagram still has its own graph node. This is why the declaration resource exposes `name()` as optional and the kind supplies the answer from its syntax.
 
-Bloom supplies the selected parse snapshot to `instantiate`, together with the parent, selected context values, and host Bloom context. Embedded children remain selected parses until their parent constructs its buds. Declaration resources expose contents, links, criteria, buds, and rendering; criterion resources perform `assess`. For a generated bud the producing flora synthesizes an input tree for the target kind. How that tree represents leaves without source spans remains open. The host tracks generic metadata and can issue declaration views without transferring another flora's resources.
+Bloom supplies the selected parse snapshot to `instantiate`, together with the parent, selected context values, and host Bloom context. Embedded children remain selected parses until their parent constructs its buds. Declaration resources expose contents, links, criteria, buds, and rendering; criterion resources perform `assess`. For a generated bud the producing flora provides synthetic source to Bloom for parsing against the target grammar. The host tracks generic metadata and can issue declaration views without transferring another flora's resources.
 
 ### A Rust library for flora authors
 
@@ -41,7 +41,7 @@ The cache gives B a reason beyond performance. A saved declaration becomes a fix
 
 For a parse of a Bloom paragraph, byte zero is the start of that paragraph. Store its UTF-8 source once. Each node’s half-open span `[start, end)` indexes those bytes. The spans are parse results. Bloom tracks the paragraph’s current file offset separately from the parse cache key. Inserting prose above an unchanged paragraph in Markdown can therefore reuse the same parse. To display a diagnostic, add the paragraph’s current file offset to each endpoint of the node’s span.
 
-The WIT draft uses B through `parsed-json`. The proposed snapshot stores source text once and describes each node by kind, named status, half-open byte span, and ordered children with optional field names. Schema versioning and cache invalidation across grammar changes remain open.
+Bloom combines B and C at the granularity of one independent parse. A resource keeps the grammar and occurrence while one JSON call supplies source and local nodes. Two identical charts can share the same local syntax. Their distinct embedding spans identify different occurrences in the parent. A child path or the complete embedding node retrieves the selected child resource. This avoids transferring a resource per syntax node and prevents fabricated JSON from acquiring source provenance. Schema versioning and cache invalidation remain open.
 
 A future Bloom daemon could retain parse results across commands, possibly using Salsa for incremental computation. Both ideas remain open.
 
@@ -81,7 +81,7 @@ Name resolution and search return host-owned declaration views, not another flor
 
 A parse tree alone cannot tell an inspector which declarations a flora exposes. For example, a function can return two charts in reverse order. The inspector follows the returned handles and uses each handle’s original parse position to navigate back to source. Reconstructing the hierarchy from syntax would silently undo the guest’s choice.
 
-The example prototype constructs children eagerly. An embedded node carries a slot for its selected kind, context and subtree. The parent chooses which slots to instantiate. The host resolves each slot against the original parse, so a guest need not copy or reinterpret a foreign tree. A fresh component instance per declaration lets a nested constructor return to the same flora without calling back into a suspended instance. Keeping the compiled components and discarding the stores after each request trades instance setup cost for simple ownership. Sharing instances, lazy buds, general context values and identities across edits remain open.
+Host-selected slots could identify an existing embedding but could not express an expansion such as `functions load, save`. The demo flora parses generated source with the loaded Rust grammar when its buds are first requested. Rust constructs embedded Mermaid charts eagerly. In both cases the guest keeps the resulting host handles. Fresh component instances allow Rust → Mermaid → Rust without re-entering a suspended Wasm instance. Longer-lived stores and reuse across edits remain open.
 
 ## Resulting records
 

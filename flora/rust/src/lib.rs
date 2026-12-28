@@ -21,28 +21,29 @@ export_flora!(Vocabulary {
 
 fn rust_item(bloom: &BloomContext, ids: &Directory, input: &Snapshot) -> Result<Instance, String> {
     let name = input.direct("identifier").ok_or("Missing item name")?;
-    let identity = ids.fresh(Some(name))?;
+    let parent = ids.fresh(Some(name))?;
+
     let mut children = Vec::new();
     let mut contents = input.source.clone();
     for embedded in input.embedded() {
-        let child = bloom.instantiate_child(embedded.slot)?;
-        let entry = ids.lookup(child.identity()).ok_or("Unknown child")?;
-        if entry.parent != Some(identity) {
+        let tree = input.handle.embedded_node(embedded)?;
+        let child = bloom.instantiate_embedded(&parent, &tree, embedded, &[])?;
+        let entry = ids.lookup(&child.identity()).ok_or("Unknown child")?;
+        if entry.parent.as_ref() != Some(&parent) {
             return Err("Wrong enclosing item".into());
         }
         // Exercise the foreign handle while the parent is still being built.
         contents.push_str(&format!(
-            "\n\n{} #{}: {}",
-            embedded.target,
-            child.identity(),
+            "\n\n{}: {}",
+            embedded.target.as_deref().unwrap(),
             child.contents()?
         ));
         children.push(child);
     }
     Ok(Instance {
-        identity,
+        identity: parent,
         name: Some(name.into()),
         contents,
-        children,
+        children: children.into(),
     })
 }

@@ -120,3 +120,8 @@ main > section.example {
 @media (max-width: 930px) {
   .example:has(.declarations:not([hidden])) textarea { height: 155px }
 }
+
+.declarations details { margin: 8px }
+.declarations summary { color: var(--green); cursor: pointer; font-weight: 600 }
+.example .declarations details textarea[readonly] { height: 70px; margin-top: 8px }
+.tree button.diagnostic { min-width: 0; white-space: normal; text-align: left; overflow-wrap: anywhere }

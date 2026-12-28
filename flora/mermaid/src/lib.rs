@@ -31,6 +31,6 @@ fn diagram(_: &BloomContext, ids: &Directory, input: &Snapshot) -> Result<Instan
         identity: ids.fresh(None)?,
         name: None,
         contents: statements,
-        children: vec![],
+        children: Buds::default(),
     })
 }
