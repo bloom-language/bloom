@@ -2,6 +2,22 @@
 
 Start with [What is a Bloom program?](program.md) for the core design and [Specifying Rust declarations](character.md) for the worked example. The project phase and section roles live in `anchorbook.toml`. The Markdown files under `book/` are the editable sources. The root `book.toml` configures mdBook.
 
+## Try a project
+
+Use a trusted project. Preparing flora runs Cargo, including build scripts, and compiles native parsers. Install the Wasm target and a C compiler. From the repository root:
+
+```sh
+rustup target add wasm32-wasip2
+cargo build --locked
+cd examples/workspace
+../../target/debug/bloom inspect
+../../target/debug/bloom serve
+```
+
+The example selects local Rust, Mermaid and Demo packages alongside implicit core. Filter for `load`, open it, and select its flowchart. The anonymous chart at the end of `spec/storage.bloom` has an explicit Mermaid selector. Remove the fences and rerun `inspect` to see the ambiguity with Demo. Restart the server after edits.
+
+`build`, `inspect`, `parse` and `serve` prepare flora from the nearest enclosing `Bloom.toml`. Core builds from this checkout. `inspect` prints the snapshot and returns a failing status when there are diagnostics. Review the [configuration syntax](configuration-and-build.md) and [implementation scope](roadmap.md#bloom-sources). The sample uses local paths and requires no published flora. Registry versions use Cargo and a project-local `Bloom.lock`.
+
 ## Run the vocabulary browser
 
 From the repository root, build the three sample components and optional demo and start the host.
@@ -24,7 +40,7 @@ The response contains `valid` and a preorder list of nodes with depth, kind, fie
 
 A valid example also returns `declarations` in the order obtained by following buds. Each entry gives its request-local identity, kind, optional name, parent, context, contents, bud identities and any address component and context options. For authored declarations, `node` indexes the submitted tree from zero. For generated declarations, `node` is null and `generated` contains the generated source and nodes with local byte ranges. A constructor failure sets `construction_error` and leaves `declarations` empty. The playground limits construction to 16 levels, 64 instances and 64 generated parse requests per example, each with up to 32 KiB of input.
 
-Rebuild the components after changes to `wit/discovery.wit`. This prototype world extends [vocabulary discovery](roadmap.md#bloom-browse-flora) with host grammar and parse-tree resources, a borrowed directory and construction context, and separate host and guest declaration resources. The prototype loads local artifacts directly. It does not discover manifests or project declarations. The sample grammars illustrate a subset of the languages. The [full WIT draft](component.md#wit-draft) describes later operations.
+Rebuild the components after changes to `wit/discovery.wit`. This prototype world extends [vocabulary discovery](roadmap.md#bloom-browse-flora) with host grammar and parse-tree resources, a borrowed directory and construction context, and separate host and guest declaration resources. Without a manifest, or with explicit component paths or `--demo`, the playground loads prebuilt artifacts directly. The sample grammars illustrate a subset of the languages. The [full WIT draft](component.md#wit-draft) describes later operations.
 
 ### Try the demo flora
 
@@ -59,7 +75,7 @@ cargo nextest run --locked -p bloom --test examples
 cargo nextest run --locked -p bloom resolve_ambiguity_by_editing_the_file
 ```
 
-Each `BloomFixture` writes its files under a fresh temporary directory. Multiline strings lose common indentation. Use `.flora(["core", "rust", "mermaid"])` to build those packages in this checkout and pass Cargo’s reported component paths to the command. Only the build invokes Cargo. Bloom runs in the test process with an explicit working directory and captured output.
+Each `BloomFixture` writes its files under a fresh temporary directory. Multiline strings lose common indentation. Use `.flora(["rust", "mermaid"])` to generate a manifest pointing at local packages in this checkout. An explicit fixture manifest takes precedence. Only the build invokes Cargo. Bloom runs in the test process with an explicit working directory and captured output.
 
 Use `.run(args)` for a single invocation. Use `.build()?` to keep the directory, then alternate `workspace.write(path, text)?` and `workspace.run(args)?`. Each invocation loads a fresh engine. These tests exercise edits on disk without testing incremental reuse. Review inline snapshots after updating a selected test with `UPDATE_EXPECT=1`.
 

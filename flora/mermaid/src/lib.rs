@@ -6,13 +6,13 @@ export_flora!(Vocabulary {
     kinds: &[
         Definition {
             name: "flowchart",
-            supports: &[("core", "code")],
+            supports: &[("core", "code"), ("core", "top-level")],
             construct: diagram,
             grammar: include_str!("flowchart.json")
         },
         Definition {
             name: "sequence-diagram",
-            supports: &[],
+            supports: &[("core", "top-level")],
             construct: diagram,
             grammar: include_str!("sequence.json")
         },

@@ -1,0 +1,11 @@
+req persistence {
+    ''Saved settings survive application restarts.''
+}
+
+fn load() {
+    flowchart { start --> done }
+}
+
+:::{bloom} mermaid
+flowchart { start --> finish }
+:::

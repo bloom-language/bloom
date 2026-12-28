@@ -51,6 +51,10 @@ Run `bloom serve` in a [Bloom project](configuration-and-build.md) to open the w
 > - Criterion `vocabulary` [test]: Without any source files, compare the loaded flora and their vocabulary through both interfaces. Follow kind, context and reverse links and compare qualified destinations, grammars, supported contexts and options.
 > - Criterion `instances` [test]: Follow declaration-to-kind and kind-to-instances links through both interfaces. Compare qualified destinations and instance sets, including an unused kind.
 
+## Inspect project sources
+
+Run `bloom inspect` for JSON or open `bloom serve` and select **Declarations**. The browser reads the same snapshot at `/api/workspace`. Each root gives its file, one-based line, half-open UTF-8 byte range, and the index and count of its entries in the declaration list. The first entry is the root, followed by its buds in traversal order. Tree rows are local to the root. Follow its kind and select **View instances** to return to a filtered root list.
+
 ## Inspect the constructed declarations
 
 Switch from **Parse tree** to **Declarations** in the [function example](#try-an-example). Select the anonymous `mermaid.flowchart` beneath `load`. Its parent is the function and its context is `#core.code`. Its contents come from the Mermaid component. Choose **Show in parse tree** to jump to the chart’s subtree and select its original text.

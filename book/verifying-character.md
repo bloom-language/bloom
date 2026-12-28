@@ -3,17 +3,16 @@
 Given the [`Character` declaration](character.md), how does the Rust flora decide whether the implementation satisfies it?
 
 > **`A-rust-correspondence`**: **A Rust struct is linked to its Bloom declaration by a source comment**
-> Property: A [source link](references.md) written as a fenced `{link}` directive targeting `path` preceding a Rust struct associates that item with the Bloom declaration at `path`. Attributes on the struct may appear between the comment and the item. The path identifies a Bloom declaration, not a Rust module. The Rust struct kind validates an empty-options, empty-body link as implementation correspondence. Its verification criteria require exactly one corresponding Rust struct; the link supplies correspondence but does not establish the other criteria.
+> Property: A [source link](references.md) written as a shorthand or fenced `{bloom:link}` directive targeting `path` preceding a Rust struct associates that item with the Bloom declaration at `path`. Attributes on the struct may appear between the comment and the item. The path identifies a Bloom declaration, not a Rust module. The Rust struct kind validates an empty-options, empty-body link as implementation correspondence. Its verification criteria require exactly one corresponding Rust struct; the link supplies correspondence but does not establish the other criteria.
 > Authority: `R-rust-declaration-intent`
-> - Criterion `tagged-struct` [test]: Declare `Character` in `character.md` and tag a Rust struct with a fenced `{link}` directive targeting `character.md:Character`, both with and without an intervening derive attribute. Resolve that struct as the subject of the declaration.
+> - Criterion `tagged-struct` [test]: Declare `Character` in `character.md` and tag a Rust struct with a shorthand or fenced `{bloom:link}` directive targeting `character.md:Character`, both with and without an intervening derive attribute. Resolve that struct as the subject of the declaration.
 > - Criterion `missing-or-ambiguous` [test]: Provide zero tagged structs and then two structs tagged with the same declaration path. Report missing and ambiguous correspondence respectively rather than selecting a same-named or nearby struct.
 > - Criterion `tag-is-not-proof` [test]: Tag a struct that lacks a required field. Resolve the correspondence but fail the field criterion. A tag with an unresolved declaration path is an error.
 
 ## Finding the implementation
 
 ```rust,ignore
-// :::{link} character.md:Character
-// :::
+// {bloom:link}`character.md:Character`
 #[derive(Serialize)]
 struct Character {
     name: String,
@@ -23,7 +22,7 @@ struct Character {
 }
 ```
 
-The path `character.md:Character` identifies the `Character` declaration in the workspace-root `character.md` from the worked example. Bloom must find exactly one Rust struct tagged with a fenced `{link}` directive targeting `character.md:Character`. Zero matches leave the declaration without an implementation. Two matches leave it ambiguous. With one match, the verifier has a specific struct whose fields it can inspect.
+The path `character.md:Character` identifies the `Character` declaration in the workspace-root `character.md` from the worked example. Bloom must find exactly one Rust struct tagged with a shorthand or fenced `{bloom:link}` directive targeting `character.md:Character`. Zero matches leave the declaration without an implementation. Two matches leave it ambiguous. With one match, the verifier has a specific struct whose fields it can inspect.
 
 For this example, assume `AttributeScore` enforces the inclusive range 1–18, `pack` contains carried items, and `equipped` contains worn items. These facts would need support from the implementation. A type name alone gives insufficient evidence for the numeric bounds.
 

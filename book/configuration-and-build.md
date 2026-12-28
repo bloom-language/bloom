@@ -3,11 +3,12 @@
 A project author checks in `Bloom.toml` to tell Bloom where to find declarations and which flora to load. Running `bloom build` prepares the flora for use by the [Bloom executable](cli.md). With one `Bloom.toml` at the workspace root, every discovered declaration uses that manifest’s flora. Check in `Bloom.lock` at the workspace root. Everything under `target/bloom/` can be regenerated.
 
 > **`A-project-configuration`**: **Every Bloom project has a `Bloom.toml` manifest**
-> Property: The manifest’s `[discovery]` section configures source discovery. A `Bloom.toml` can live in any eligible directory, including one without a `Cargo.toml`. Its `[flora]` entries accept a registry version requirement, a relative path within the local workspace, or `workspace = true` to inherit the named entry from the outer Cargo workspace’s `[workspace.dependencies]`.
+> Property: The manifest’s `[discovery]` section configures source discovery. A `Bloom.toml` can live in any eligible directory, including one without a `Cargo.toml`. Each `[flora]` key names a flora and must match its component’s exported name. A registry entry defaults to the package `flora-<name>` unless `package` overrides it. The entries accept a registry version requirement, a relative path within the local workspace, or `workspace = true` to inherit the named entry from the outer Cargo workspace’s `[workspace.dependencies]`.
 > Authority: `R-project-sources`; `R-flora-build`
 > - Criterion `manifest` [test]: Load a project with an empty `Bloom.toml` and check that discovery uses the defaults below. Remove the manifest and check that Bloom reports the missing `Bloom.toml`.
 > - Criterion `discovery-schema` [test]: In `[discovery]`, accept a string `src` and an `extensions` table with Boolean `bloom`, `md`, and `rs` entries. Reject an unknown discovery field, an unknown extension, or an incorrectly typed value.
-> - Criterion `flora-requirements` [test]: Configure two crate names with distinct version ranges in `[flora]` and check that each generated dependency carries its corresponding requirement. Reject an invalid version requirement.
+> - Criterion `flora-requirements` [test]: Configure two flora names with distinct version ranges in `[flora]` and check that each generated dependency carries its corresponding requirement. Reject an invalid version requirement.
+> - Criterion `exported-name` [test]: Resolve `rust = "1.0"` to `flora-rust` and use an explicit package override to select another crate exporting `rust`. Load each under `rust`. Configure a package exporting `rust` as `ferris` and reject the component before linking its vocabulary. Report both names. Apply the same check to a local path.
 > - Criterion `workspace-flora` [test]: From a nested manifest without a sibling `Cargo.toml`, select an outer workspace dependency by name with `workspace = true`. Resolve its configured package. Removing that workspace dependency produces an error even if the package remains a workspace member.
 
 > **`A-project-sources`**: **A Bloom project reads standalone declarations and declarations embedded in Markdown or Rust comments**
@@ -46,7 +47,7 @@ A project author checks in `Bloom.toml` to tell Bloom where to find declarations
 
 ## Configuring a project
 
-The `[discovery]` values below are the defaults. Each extension switch defaults independently to `true`, so `extensions = { md = false, rs = false }` selects standalone Bloom files only. The `[flora]` entry is an example crate name and version range.
+The `[discovery]` values below are the defaults. Each extension switch defaults independently to `true`, so `extensions = { md = false, rs = false }` selects standalone Bloom files only. The `[flora]` entries illustrate registry, explicit package and local selections. Core is implicit.
 
 ```toml
 [discovery]
@@ -54,8 +55,12 @@ src = "."
 extensions = { bloom = true, md = true, rs = true }
 
 [flora]
-example-flora = "1.x"
+rust = "1.0"
+mermaid = { package = "my-mermaid-flora", version = "0.5" }
+company = { path = "tools/company" }
 ```
+
+Here `rust` asks Cargo to resolve the crates.io package `flora-rust` with version requirement `1.0`. The component must export `rust`. An explicit package changes which crate Cargo builds while preserving the name used by selectors such as `:::{bloom} mermaid` and references such as `mermaid.flowchart`. Requiring the exported name to match keeps cross-flora references independent of the consuming project.
 
 ## A nested manifest selects its own flora
 

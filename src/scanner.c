@@ -123,7 +123,12 @@ bool tree_sitter_bloom_example_external_scanner_scan(void *p, TSLexer *l, const 
         } else if (first_on_line && c == ':') {
             if (run(l,':') == 3 && !fence(l)) return false;
         } else if (eat(l,'/')) {
-            if (eat(l,'/')) line(l);
+            if (eat(l,'/')) {
+                line(l);
+                // Keep a trailing comment outside the selected grammar's
+                // input. Later content in this group will extend the token.
+                if (!depth) continue;
+            }
         } else if (eat(l,'r')) {
             unsigned hashes = run(l,'#');
             if (eat(l,'"')) {

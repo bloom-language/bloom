@@ -221,10 +221,10 @@ fn lower(node: &mut Value, embedded: &mut BTreeMap<String, String>, standalone: 
 
 #[derive(Serialize, Clone)]
 pub struct Diagnostic {
-    start: usize,
-    end: usize,
-    message: String,
-    candidates: Vec<String>,
+    pub start: usize,
+    pub end: usize,
+    pub message: String,
+    pub candidates: Vec<String>,
 }
 
 // API row indices identify parse roots in the flattened editor view.
@@ -373,11 +373,27 @@ impl Resolver<'_> {
             } else {
                 (None, text, text.len())
             };
-            let intent = selector.is_none() && is_intent(body);
+            if let Some(selected) = selector.filter(|s| !s.is_empty()) {
+                let owner = selected.split('.').next().unwrap();
+                if !self.catalog.has_flora(owner) {
+                    parsed.valid = false;
+                    parsed.diagnostics.push(Diagnostic {
+                        start: n.start,
+                        end: n.end,
+                        message: format!("Unknown flora: {owner}"),
+                        candidates: vec![],
+                    });
+                    continue;
+                }
+            }
+            let top = ctx == "core.top-level";
+            let intent = !top && selector.is_none() && is_intent(body);
             let mut matches = vec![];
             let mut nested_failures = vec![];
             for id in allowed {
-                if selector.is_some_and(|s| s != id && !id.starts_with(&format!("{s}."))) {
+                if selector.is_some_and(|s| {
+                    s != id && id.split_once('.').map(|(owner, _)| owner) != Some(s)
+                }) {
                     continue;
                 }
                 let g = language(self.catalog, id).map_err(anyhow::Error::msg)?;
@@ -413,7 +429,15 @@ impl Resolver<'_> {
                 if intent {
                     candidates.push("intent".into());
                 }
-                let message = if candidates.is_empty() {
+                let message = if top && selector == Some("") {
+                    "Expected a flora or kind selector in a standalone file".into()
+                } else if let Some(id) =
+                    selector.filter(|s| s.contains('.') && !self.catalog.kinds.contains_key(*s))
+                {
+                    format!("Unknown declaration kind: {id}")
+                } else if top && candidates.is_empty() {
+                    "No matching declaration kind".into()
+                } else if candidates.is_empty() {
                     format!("No complete reading in #{ctx}")
                 } else {
                     format!("Ambiguous paragraph in #{ctx}: {}", candidates.join(", "))

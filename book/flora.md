@@ -2,7 +2,7 @@
 
 A **flora** extends Bloom with vocabulary for specifying a system. A project can use the Rust flora for code, the Mermaid flora for diagrams, and its own flora for concepts specific to the project. Building and providing your own flora is part of using Bloom: a workflow engine could define `workflow` and `step` declarations, with checks and presentation suited to those concepts.
 
-Each declaration has a **kind**[^declaration-kind] supplied by a flora. In `struct Configuration`, the kind is `rust.struct` and the declaration’s name is `Configuration`. In `req config ''...''`, the core flora supplies the `spec-requirement` kind and the declaration’s name is `config`. A kind determines syntax, relationships, verification criteria, and how its declarations are presented.
+Each declaration has a **kind**[^declaration-kind] supplied by a flora. In `struct Configuration`, the kind is `rust.struct` and the declaration’s name is `Configuration`. In a braced `req config` declaration, the core flora supplies the `spec-requirement` kind and the declaration’s name is `config`. A kind determines syntax, relationships, verification criteria, and how its declarations are presented.
 
 A flora is a WebAssembly component, typically written in Rust. Bloom includes the [core flora](core.md) in every project. Authors select additional registry or local flora in [`Bloom.toml`](configuration-and-build.md). Flora use the same [component interface](component.md), so a project can add vocabulary without modifying the Bloom executable.
 

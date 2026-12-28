@@ -38,6 +38,10 @@ fn identifier(s: &str) -> bool {
 }
 
 impl Catalog {
+    pub fn has_flora(&self, name: &str) -> bool {
+        self.flora.contains(name)
+    }
+
     pub fn add_flora(&mut self, owner: &str) -> Result<()> {
         ensure!(
             identifier(owner) && self.flora.insert(owner.into()),

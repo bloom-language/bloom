@@ -63,7 +63,11 @@ impl Output {
             // Container contents often repeat the entire embedded source.
             if decl.buds.is_empty() {
                 for line in decl.contents.lines() {
-                    writeln!(text, "{indent}    | {line}").unwrap();
+                    if line.is_empty() {
+                        writeln!(text, "{indent}    |").unwrap();
+                    } else {
+                        writeln!(text, "{indent}    | {line}").unwrap();
+                    }
                 }
             }
             for bud in decl.buds.into_iter().rev() {

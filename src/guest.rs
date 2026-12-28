@@ -3,7 +3,7 @@ use anyhow::{Context, Result};
 use std::{collections::BTreeMap, path::PathBuf, sync::Arc};
 use wasmtime::component::HasSelf;
 mod construction;
-pub use construction::{DeclarationInfo, construct};
+pub use construction::{DeclarationInfo, construct, construct_at, renumber};
 use wasmtime::{
     Engine, Store,
     component::{Component, Linker, ResourceTable},
@@ -36,21 +36,26 @@ pub struct Runtime {
 }
 
 pub fn discover(paths: Vec<PathBuf>) -> Result<(Catalog, Arc<Runtime>)> {
+    discover_named(paths.into_iter().map(|path| (None, path)))
+}
+
+pub fn discover_named(
+    paths: impl IntoIterator<Item = (Option<String>, PathBuf)>,
+) -> Result<(Catalog, Arc<Runtime>)> {
     let engine = Engine::default();
     let mut linker = Linker::new(&engine);
     wasmtime_wasi::p2::add_to_linker_sync(&mut linker)?;
     Discovery::add_to_linker::<_, HasSelf<_>>(&mut linker, |s| s)?;
     let mut components = BTreeMap::new();
     let mut catalog = Catalog::default();
-    for path in paths {
+    for (expected, path) in paths {
         let component = Component::from_file(&engine, &path).with_context(|| {
             format!(
                 "Cannot load {}. See bloom serve --help for build instructions",
                 path.display()
             )
         })?;
-        let owner = load(&linker, &component, &mut catalog)
-            .with_context(|| format!("Inspecting {}", path.display()))?;
+        let owner = load(&linker, &component, &mut catalog, expected.as_deref())?;
         components.insert(owner, component);
     }
     catalog.link()?;
@@ -58,7 +63,12 @@ pub fn discover(paths: Vec<PathBuf>) -> Result<(Catalog, Arc<Runtime>)> {
 }
 
 // Discovery retains the compiled component, never its private store.
-fn load(linker: &Linker<State>, component: &Component, catalog: &mut Catalog) -> Result<String> {
+fn load(
+    linker: &Linker<State>,
+    component: &Component,
+    catalog: &mut Catalog,
+    expected: Option<&str>,
+) -> Result<String> {
     let mut store = Store::new(
         linker.engine(),
         State {
@@ -71,6 +81,12 @@ fn load(linker: &Linker<State>, component: &Component, catalog: &mut Catalog) ->
     let api = bindings.bloom_flora_kinds_and_contexts();
     let flora = api.call_create(&mut store)?;
     let owner = api.flora().call_name(&mut store, flora)?;
+    if let Some(name) = expected {
+        anyhow::ensure!(
+            owner == name,
+            "Bloom.toml selects {name} but the component exports {owner}"
+        );
+    }
     catalog.add_flora(&owner)?;
     for ctx in api.flora().call_contexts(&mut store, flora)? {
         let options = ctx

@@ -1,0 +1,7 @@
+[discovery]
+src = "spec"
+
+[flora]
+rust = { path = "../../flora/rust" }
+mermaid = { path = "../../flora/mermaid" }
+demo = { path = "../../flora/demo" }

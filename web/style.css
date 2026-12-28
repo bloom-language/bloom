@@ -125,3 +125,33 @@ main > section.example {
 .declarations summary { color: var(--green); cursor: pointer; font-weight: 600 }
 .example .declarations details textarea[readonly] { height: 70px; margin-top: 8px }
 .tree button.diagnostic { min-width: 0; white-space: normal; text-align: left; overflow-wrap: anywhere }
+.filters,.roots > div { display:flex; flex-wrap:wrap; align-items:center; gap:12px }
+.filters { margin-bottom:22px }
+.filters input,.filters select { font:inherit; border:1px solid var(--line); padding:8px 12px; color:var(--ink); background:white; border-radius:8px; max-width:100% }
+.filters input { flex:1; min-width:175px }
+.roots > div { border-top:1px solid var(--line); padding:16px 0 }
+.roots a:first-child { flex:1; min-width:120px; color:var(--ink); font-weight:600 }
+.roots a + a { font:13px var(--mono); background:var(--paper); padding:5px 10px; border-radius:6px }
+.roots small { min-width:25%; text-align:right }
+
+/* The gutter and source share one vertical scroll position and line grid. */
+.file-source {
+  display: grid; grid-template-columns: auto minmax(0,1fr); align-content: start;
+  height: 240px; overflow: auto; font: 14px/23px var(--mono);
+  border-top: 8px solid transparent; overflow-anchor: none;
+}
+.file-source .line-numbers {
+  white-space: pre; user-select: none; text-align: right; padding: 0 10px;
+  color: var(--muted); border-right: 1px solid var(--line); min-width: 4ch;
+}
+.example .file-source textarea { padding: 0 12px; font: inherit; overflow-y: hidden; white-space: pre }
+.example .file-source textarea:focus { outline: none }
+.file-source:focus-within { box-shadow: inset 0 0 0 1px var(--green) }
+/* Let even the last declaration start at the top of a short file. */
+.file-source::after { content: ""; grid-column: 1 / -1; height: calc(var(--view-height, 240px) - 1lh) }
+.example:has(.declarations:not([hidden])) .file-source { --view-height: 360px; height: 360px }
+@media (max-width: 930px) {
+  .example .editor .file-source, .example:has(.declarations:not([hidden])) .file-source {
+    --view-height: 155px; height: 155px;
+  }
+}

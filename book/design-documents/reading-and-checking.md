@@ -4,9 +4,11 @@ The introduction needs to answer what it means to write a declaration and how an
 
 ## Requirements and intent
 
-A bare sentence initially appeared as a standalone intent declaration. We instead chose `req config ''...''`: a named declaration of the core `spec-requirement` kind, with an intent containing Markdown. This gives requirements names and criteria without making every prose fragment a declaration. Intent still describes a field, type, or body according to its enclosing grammar.
+A requirement gives a claim a name and a verification obligation. The quoted intent is the prose inside it. The same intent syntax can describe a field, type or function body without turning every prose fragment into a declaration.
 
-We considered `req foo { ... }`, a triple-brace fence, and a triple-double-quoted body. Existing intent delimiters already allow multiline prose and unbalanced braces, so they cover the requirement body without another delimiter rule. The [core chapter](../core.md) defines this distinction and preserves the body as Markdown.
+We initially chose `req config ''...''` because intent delimiters already handle multiline Markdown and unmatched braces. That answered how to delimit prose but left no place to add a second item. The [core grammar](../core.md) now requires braces around `paragraphs[#core.requirement-body]`. There is no unbraced shorthand. The braces delimit the declaration and quotes delimit each intent.
+
+One intent is typical. Two separately quoted paragraphs follow the ordinary list rules and belong to the same named requirement. A supporting flora can contribute another kind of paragraph without changing the core grammar. How verification reports individual intents remains open.
 
 A specification and an artifact are not two disjoint parts of a project. A declaration can constrain implementation code or another declaration; many choices live only in the implementation. A requirement’s evidence identifies supporting subjects. Placement beside code does not silently select that code as the requirement’s subject.
 

@@ -1,6 +1,8 @@
 mod catalog;
 mod example;
 mod guest;
+mod inspection;
+mod project;
 
 use anyhow::{Context, Result, bail};
 use axum::{Json, Router, response::Html, routing::get};
@@ -13,9 +15,13 @@ use std::{
 };
 
 const HELP: &str = "Usage: bloom serve [--demo] [--port PORT] [COMPONENT.wasm ...]
+       bloom build
+       bloom inspect
        bloom parse KIND FILE [--demo] [COMPONENT.wasm ...]
+Inspect standalone .bloom declarations under the nearest Bloom.toml as JSON.
 Parse a single example as in Meta and print JSON. Invalid examples exit unsuccessfully.
-Browse prebuilt flora. Defaults to core, Rust and Mermaid in target/wasm32-wasip2/debug.
+Build, inspect, serve and parse use Bloom.toml in trusted projects.
+Without a manifest, serve and parse use prebuilt core, Rust and Mermaid in target/wasm32-wasip2/debug.
 Use --demo to add bloom-demo for ambiguity and lazy expansion examples.
 Build them with cargo build --target wasm32-wasip2 -p bloom-core -p bloom-rust -p bloom-mermaid -p bloom-demo";
 
@@ -51,6 +57,29 @@ impl Invocation {
         let mut args = self.args.into_iter();
         let command = args.next().unwrap_or_else(|| "--help".into());
         let parse = match command.to_str() {
+            Some("inspect" | "build") => {
+                match args.next().as_deref().map(|s| s.to_str()) {
+                    None => (),
+                    Some(Some("-h" | "--help")) => {
+                        writeln!(stdout, "{HELP}")?;
+                        return Ok(ExitCode::SUCCESS);
+                    }
+                    _ => bail!("{HELP}"),
+                }
+                let root = project::find(&cwd).context("No enclosing Bloom.toml")?;
+                let project = project::Project::open(root)?;
+                if command == "build" {
+                    return Ok(ExitCode::SUCCESS);
+                }
+                let output = project.inspect()?;
+                serde_json::to_writer_pretty(&mut *stdout, &output)?;
+                writeln!(stdout)?;
+                return Ok(if output.diagnostics.is_empty() {
+                    ExitCode::SUCCESS
+                } else {
+                    ExitCode::FAILURE
+                });
+            }
             Some("serve") => false,
             Some("parse") => true,
             Some("--help" | "-h") => {
@@ -98,6 +127,24 @@ impl Invocation {
         if demo && !paths.is_empty() {
             bail!("Use --demo with the default components or list all paths explicitly");
         }
+        if paths.is_empty()
+            && !demo
+            && let Some(root) = project::find(&cwd)
+        {
+            let project = project::Project::open(root)?;
+            if let Some(request) = request {
+                return print_parse(project.catalog, project.runtime, request, stdout);
+            }
+            let snapshot = project.inspect()?;
+            tokio::runtime::Runtime::new()?.block_on(serve(
+                project.catalog,
+                project.runtime,
+                Some(snapshot),
+                port,
+                stdout,
+            ))?;
+            return Ok(ExitCode::SUCCESS);
+        }
         if paths.is_empty() {
             let target = std::env::var_os("CARGO_TARGET_DIR")
                 .map(PathBuf::from)
@@ -111,29 +158,41 @@ impl Invocation {
             );
         }
         let (catalog, runtime) = guest::discover(paths.into_iter().map(|p| cwd.join(p)).collect())?;
+        let catalog = Arc::new(catalog);
         if let Some(request) = request {
-            let result = example::inspect(Arc::new(catalog), runtime, request)
-                .map_err(|(_, msg)| anyhow::Error::msg(msg))?;
-            serde_json::to_writer_pretty(&mut *stdout, &result)?;
-            writeln!(stdout)?;
-            return Ok(if result.valid && result.construction_error.is_none() {
-                ExitCode::SUCCESS
-            } else {
-                ExitCode::FAILURE
-            });
+            return print_parse(catalog, runtime, request, stdout);
         }
-        tokio::runtime::Runtime::new()?.block_on(serve(catalog, runtime, port, stdout))?;
+        tokio::runtime::Runtime::new()?.block_on(serve(catalog, runtime, None, port, stdout))?;
         Ok(ExitCode::SUCCESS)
     }
 }
 
-async fn serve(
-    catalog: catalog::Catalog,
+fn print_parse(
+    catalog: Arc<catalog::Catalog>,
     runtime: Arc<guest::Runtime>,
+    request: example::Request,
+    stdout: &mut dyn Write,
+) -> Result<ExitCode> {
+    let result =
+        example::inspect(catalog, runtime, request).map_err(|(_, msg)| anyhow::Error::msg(msg))?;
+    serde_json::to_writer_pretty(&mut *stdout, &result)?;
+    writeln!(stdout)?;
+    Ok(if result.valid && result.construction_error.is_none() {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    })
+}
+
+async fn serve(
+    catalog: Arc<catalog::Catalog>,
+
+    runtime: Arc<guest::Runtime>,
+    snapshot: Option<inspection::Inspection>,
     port: u16,
     stdout: &mut dyn Write,
 ) -> Result<()> {
-    let catalog = Arc::new(catalog);
+    let snapshot = Arc::new(snapshot);
     let examples = catalog.clone();
     let app = Router::new()
         .route(
@@ -171,6 +230,7 @@ async fn serve(
                 )
             }),
         )
+        .route("/api/workspace", get(move || async move { Json(snapshot) }))
         .route("/api/vocabulary", get(move || async move { Json(catalog) }));
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", port)).await?;
     writeln!(stdout, "Bloom Meta • http://{}", listener.local_addr()?)?;

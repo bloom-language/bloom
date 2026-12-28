@@ -139,9 +139,23 @@ async function inspect(browser, paths, changed) {
     const broken = await parse("rust.function", keyword+" f(");
     assert.equal(broken.valid,false);
     assert.deepEqual(broken.declarations,[]);
-    const req = await parse("core.spec-requirement","req config ''Save 🌿.''");
+    const req = await parse("core.spec-requirement","req config {\n    ''Save 🌿.''\n}");
     assert.equal(req.declarations[0].contents,"Save 🌿.");
     assert.equal(req.declarations[0].name,"config");
+    assert.deepEqual(api.contexts["core.requirement-body"].used_by, ["core.spec-requirement"]);
+    const extended = await parse("core.spec-requirement",
+      "req config {\n    ''Save settings.''\n\n    flowchart { a --> b }\n}");
+    assert.equal(extended.valid, changed);
+    if (changed) {
+      assert.equal(extended.construction_error, null);
+      const [parent, chart] = extended.declarations;
+      assert.equal(parent.contents, "Save settings.");
+      assert.deepEqual(parent.buds, [chart.identity]);
+      assert.equal(chart.kind, "mermaid.flowchart");
+      assert.equal(chart.context, "core.requirement-body");
+    } else {
+      assert.deepEqual(extended.declarations, []);
+    }
     if (changed) {
       // Same text and constructor, different grammar-selected identifier.
       const identical = "struct Example {}";
@@ -257,11 +271,64 @@ function addNestedStruct(grammar) {
   grammar.rules.flowchart.members.splice(3, 0, {type:"SYMBOL",name:"paragraphs[#rust.code]"});
 }
 
+async function workspaceInspection(browser) {
+  const cwd = mkdtempSync(resolve(".workspace-test-"));
+  writeFileSync(join(cwd,"Bloom.toml"), '[flora]\nrust = { path = "../flora/rust" }\nmermaid = { path = "../flora/mermaid" }');
+  const source = "req config {\r\n    ''Save 🌿.''\r\n}\r\n\r\nfn load() {\r\n    flowchart { start --> finish }\r\n}";
+  writeFileSync(join(cwd,"spec.bloom"),source);
+  const binary = join(target,"debug/bloom");
+  const server = spawn(binary, ["serve","--port","0"], {cwd,stdio:["ignore","pipe","inherit"],timeout:60000});
+  const page = await browser.newPage();
+  page.setDefaultTimeout(5000);
+  try {
+    const [line] = await Promise.race([once(server.stdout,"data"),once(server,"exit").then(code => {throw Error("Server exited: "+code);})]);
+    const url = line.toString().match(/http:\/\/\S+/)[0];
+    const api = await (await page.request.get(url+"/api/workspace")).json();
+    assert.deepEqual(api,JSON.parse(execFileSync(binary,["inspect"],{cwd,encoding:"utf8"})));
+    await page.goto(url);
+    const main = page.locator("main");
+    await main.getByRole("heading",{name:"Declarations"}).waitFor();
+    assert.equal(await main.locator(".roots > div").count(),2);
+    await main.getByRole("searchbox").fill("load");
+    assert.equal(await main.locator(".roots > div").count(),1);
+    await main.getByRole("searchbox").fill("");
+    await main.getByRole("combobox",{name:"Declaration kind"}).selectOption("rust.function");
+    assert.equal(await main.locator(".roots > div").count(),1);
+    await main.getByLabel("Flora",{exact:true}).selectOption("core");
+    assert.equal(await main.locator(".roots > div").count(),0);
+    await main.getByLabel("Flora",{exact:true}).selectOption("");
+    await main.getByLabel("Source file",{exact:true}).selectOption("spec.bloom");
+    await main.getByRole("link",{name:"load",exact:true}).click();
+    const text=main.locator("#source");
+    assert.equal(await text.inputValue(),source.replaceAll("\r",""));
+    await main.locator(".tree .active").waitFor();
+    assert.equal(await main.locator(".line-numbers").textContent(),"1\n2\n3\n4\n5\n6\n7");
+    const viewport = main.locator(".file-source");
+    assert.equal(await viewport.evaluate(el=>el.scrollTop / parseFloat(getComputedStyle(el).lineHeight)),4);
+    await viewport.evaluate(el=>el.scrollTop=0);
+    assert.equal(await viewport.evaluate(el=>el.scrollTop),0);
+    await main.getByRole("button",{name:"Declarations",exact:true}).click();
+    await main.getByRole("button",{name:/mermaid.flowchart/}).click();
+    await main.getByText("Show in parse tree",{exact:false}).click();
+    assert.equal(await text.evaluate(t=>t.value.slice(t.selectionStart,t.selectionEnd)),"flowchart { start --> finish }");
+    await main.getByRole("link",{name:"rust.function",exact:true}).click();
+    await main.getByRole("heading",{name:"Grammar",exact:true}).waitFor();
+    await main.getByText("View instances").click();
+    await main.getByRole("link",{name:"load",exact:true}).waitFor();
+    assert.equal(await main.locator(".roots > div").count(),1);
+  } finally {
+    server.kill();
+    await page.close();
+    rmSync(cwd,{recursive:true,force:true});
+  }
+}
+
 async function test() {
   const browser = await chromium.launch();
   const temp = mkdtempSync(join(tmpdir(), "bloom-test-"));
   try {
     const component = name => join(wasm(target),"bloom_"+name+".wasm");
+    await workspaceInspection(browser);
     await inspect(browser, ["core","rust","mermaid","demo"].map(component), false);
     // Rebuild disposable guests. Leave both the original sources and host intact.
     for (const dir of ["wit", "flora/tree", "flora/sdk", "flora/rust", "flora/mermaid"]) cpSync(dir, join(temp,dir), {recursive:true});
@@ -281,7 +348,7 @@ async function test() {
       name:"code".into(), options:vec![ContextOption {
         name:"subject".into(), required:true, description:"Test option".into()
       }]
-    }]`).replace(/(name: "struct",\s*supports: )&\[\]/, '$1&[("rust","code")]'));
+    }]`).replace(/(name: "struct",\s*supports: )&\[\("core", "top-level"\)\]/, '$1&[("core","top-level"),("rust","code")]'));
     edit("lib.rs", s => s.replace("Ok(Instance {", 'children.reverse(); if name == "reject" {return Err("guest rejected example".into())} Ok(Instance {'));
     edit("lib.rs", s => s.replace("for embedded in input.embedded() {", `
       if let Some(option) = input.options.first() {
@@ -316,6 +383,7 @@ async function test() {
     writeFileSync(join(mermaid,"flowchart.json"), JSON.stringify(grammar));
     const guest = join(mermaid,"lib.rs");
     writeFileSync(guest,read(guest).replace("_: &BloomContext", "bloom: &BloomContext")
+      .replace('("core", "code")', '("core", "code"), ("core", "requirement-body")')
       .replace("contents: statements,", 'contents: format!("Guest: {statements}"),')
       .replace("Ok(Instance {", "let parent = ids.fresh(None)?; Ok(Instance {")
       .replace("identity: ids.fresh(None)?", "identity: parent.clone()")

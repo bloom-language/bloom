@@ -10,7 +10,9 @@ The first unescaped colon separates file and declaration paths. Backslash escape
 
 ## Links belong to target kinds
 
-Fenced `{link}` directives provide a declaration reference argument, a list of options, and a body. They work in Markdown and in Rust line comments. We considered inline MyST roles, colon-qualified role names, and inline options. Fences give metadata and longer explanations a natural place without making the link body double as the target reference.
+The common correspondence link needs only a target. Prefer a single comment such as `` // {bloom:link}`foo` `` so the target is visible next to the item. The `bloom:` prefix distinguishes these links from other Markdown directives. Both forms use the same reference resolver, outline owner and validation call.
+
+Fenced `{bloom:link}` directives provide a declaration reference argument, a list of options, and a body. They work in Markdown and in Rust line comments. We considered inline MyST roles, colon-qualified role names, and inline options. Fences give metadata and longer explanations a natural place without making the link body double as the target reference.
 
 The target declaration instance implements `validate-incoming-link`, receiving the source `NodeId`, options, body, and host inspection context. This replaces static accepted-tag lists, including the earlier `default`/`custom(string)` variant. A `tag` option can express the same distinctions, but each target decides which inputs make sense. Validation can depend on both the instance’s contents and the source node.
 
@@ -30,7 +32,7 @@ Declaration nodes therefore remain distinct. A declaration can be embedded in a 
 
 Inspection of `outline/markdown.rs`, `outline/markdown_tests.rs`, and `md/requirements/sdk/sources/markdown.md` at `c5360d0d` confirms that Markdown sections, paragraphs, colon directives, and code fences already have outline nodes. Both fence forms create anonymous `block` nodes, but only colon bodies are outlined recursively as Markdown. This was source inspection, not a fresh test run.
 
-Bloom uses the nearest enclosing outline container outside the `{link}` directive as its source. The directive’s block and body descendants are excluded. Rust continues to use the owning item supplied by comment attachment. This makes source ownership independent of the two fence forms even though their internal Markdown outlines differ.
+Bloom uses the nearest enclosing outline container outside the `{bloom:link}` directive as its source. The directive’s block and body descendants are excluded. Rust continues to use the owning item supplied by comment attachment. This makes source ownership independent of the two fence forms even though their internal Markdown outlines differ.
 
 Creating or naming outline regions belongs to trust-but-verify. The possible `{outline}` naming convention and `{linked}` convenience syntax are deferred to [habeas-codicem#77](https://github.com/nikomatsakis/habeas-codicem/issues/77); Bloom adds neither construct. Existing Markdown containers already provide owners. The distinction remains useful: a link body is input to validation, while the enclosing artifact’s content is the subject being linked.
 

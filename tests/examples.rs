@@ -174,3 +174,56 @@ fn sibling_paragraphs_follow_source_order() -> Result<()> {
         "#]]);
     Ok(())
 }
+
+#[test]
+fn flora_selector_resolves_an_ambiguous_paragraph() -> Result<()> {
+    BloomFixture::new()
+        .flora(["core", "rust", "mermaid", "demo"])
+        .file(
+            "src/lib.rs",
+            r#"
+            fn load() {
+                :::{bloom} mermaid
+                flowchart { start --> finish }
+                :::
+            }
+        "#,
+        )
+        .run(PARSE)?
+        .expect_success()
+        .expect_declarations(expect![[r#"
+            rust.function load
+                mermaid.flowchart
+                    | start --> finish
+        "#]]);
+    Ok(())
+}
+
+#[test]
+fn flora_selector_cannot_load_an_unavailable_flora() -> Result<()> {
+    // Demo could parse the same body. The selector must prevent that fallback.
+    let result = BloomFixture::new()
+        .flora(["core", "rust", "demo"])
+        .file(
+            "src/lib.rs",
+            r#"
+            fn load() {
+                :::{bloom} mermaid
+                flowchart { start --> finish }
+                :::
+            }
+        "#,
+        )
+        .run(PARSE)?
+        .expect_failure()
+        .expect_declarations(expect![""])
+        .json()?;
+    assert_eq!(
+        result["diagnostics"][0]["message"],
+        "Unknown flora: mermaid"
+    );
+    Ok(())
+}
+
+#[path = "examples/workspace.rs"]
+mod workspace;

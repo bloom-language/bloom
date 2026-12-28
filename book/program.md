@@ -29,10 +29,12 @@ Wherever it appears, a Bloom **declaration** specifies *something* that must be 
 Bloom declarations can take many shapes. A simple example is a **requirement**: a named declaration whose content is written in words.
 
 ```text
-req config ''The program must store the user's configuration.''
+req config {
+    ''The program must store the user's configuration.''
+}
 ```
 
-Here, `req` introduces a requirement named `config`. Its body is an **intent**: prose enclosed in matching runs of two or more single quotes (e.g., `''do this''`). The body can contain Markdown.
+Here, `req` introduces a requirement named `config`. Its braced body contains one **intent**, Markdown prose enclosed in matching runs of two or more single quotes.
 
 Declarations can also be more prescriptive. On the extreme end, you can use syntax from your programming language to say "there should be a programming language item like this". But even there, you can also insert an *intent* to avoid specifying the grungy details:
 
@@ -91,7 +93,9 @@ Bloom provides a CLI tool called `bloom`. When you run `bloom check`, it checks 
 ### Requirements
 
 ```text
-req config ''The program must store the user's configuration.''
+req config {
+    ''The program must store the user's configuration.''
+}
 ```
 
 A `req` declaration introduces a criterion that its stated requirement holds. Here, Bloom must establish that the program stores the user's configuration. The requirement supplies the claim; writing that claim does not establish it.
@@ -111,8 +115,7 @@ pub struct Configuration {
 The Rust struct kind first requires a corresponding Rust struct. To identify it, tag the implementation with a comment containing the path to the Bloom declaration. If this declaration is in `spec/configuration.bloom`, an implementation could begin:
 
 ```rust,ignore
-// :::{link} spec/configuration.bloom:Configuration
-// :::
+// {bloom:link}`spec/configuration.bloom:Configuration`
 pub struct Configuration {
     telemetry: bool,
     account_ids: std::collections::BTreeMap<std::path::PathBuf, AwsAccountId>,
@@ -174,10 +177,12 @@ Bloom uses trust-but-verify to assess that evidence against the declaration and 
 Create an empty `Bloom.toml` at your project root. The core flora is available without additional dependencies, and source discovery includes `.bloom` files by default. Save this as `requirements.bloom`, making the persistence expectation explicit:
 
 ```text
-req config '''
-The program must store the user's configuration.
-Saved settings must remain available after an application restart.
-'''
+req config {
+    '''
+    The program must store the user's configuration.
+    Saved settings must remain available after an application restart.
+    '''
+}
 ```
 
 Then run:

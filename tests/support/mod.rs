@@ -1,4 +1,3 @@
-mod components;
 mod snapshots;
 
 use anyhow::{Result, ensure};
@@ -6,7 +5,7 @@ use expect_test::Expect;
 use std::{
     ffi::OsString,
     fs,
-    path::{Component, Path, PathBuf},
+    path::{Component, Path},
     process::ExitCode,
 };
 use tempfile::TempDir;
@@ -34,11 +33,18 @@ impl<'a> BloomFixture<'a> {
 
     pub fn build(self) -> Result<Workspace> {
         let workspace = Workspace {
-            root: tempfile::tempdir()?,
-            components: components::build(&self.flora)?,
+            // Keep local flora paths inside the checkout's Cargo workspace.
+            root: tempfile::tempdir_in(env!("CARGO_MANIFEST_DIR"))?,
         };
         for (path, text) in self.files {
             workspace.write(path, text)?;
+        }
+        if !self.flora.is_empty() && !workspace.root.path().join("Bloom.toml").exists() {
+            let mut manifest = String::from("[flora]\n");
+            for name in self.flora.into_iter().filter(|name| *name != "core") {
+                manifest.push_str(&format!("{name} = {{ path = \"../flora/{name}\" }}\n"));
+            }
+            workspace.write("Bloom.toml", &manifest)?;
         }
         Ok(workspace)
     }
@@ -50,10 +56,13 @@ impl<'a> BloomFixture<'a> {
 
 pub struct Workspace {
     root: TempDir,
-    components: Vec<PathBuf>,
 }
 
 impl Workspace {
+    pub fn read(&self, path: &str) -> Result<String> {
+        Ok(fs::read_to_string(self.root.path().join(path))?)
+    }
+
     pub fn write(&self, path: &str, text: &str) -> Result<()> {
         ensure!(
             Path::new(path)
@@ -68,8 +77,7 @@ impl Workspace {
     }
 
     pub fn run(&self, args: impl IntoIterator<Item = impl Into<OsString>>) -> Result<Output> {
-        let mut args: Vec<_> = args.into_iter().map(Into::into).collect();
-        args.extend(self.components.iter().map(|p| p.as_os_str().to_owned()));
+        let args = args.into_iter().map(Into::into).collect();
         let mut stdout = Vec::new();
         let mut stderr = Vec::new();
         let status = bloom::Invocation {

@@ -53,7 +53,9 @@ A later passage contributes a child-kind definition:
 ```text
 :::{bloom} core.declaration-kind :in grammar-buds
 declaration-kind nonterminal {
-    req rule-name ''Each nonterminal has a name and a grammar expression.''
+    req rule-name {
+        ''Each nonterminal has a name and a grammar expression.''
+    }
 }
 :::
 ```

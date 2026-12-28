@@ -15,6 +15,8 @@ Bloom reads declarations from standalone `.bloom` files, Markdown sections, and 
 
 ## Finding declaration paragraphs
 
+The core flora defines `#core.top-level`. A kind opts into discovery by supporting this context. A standalone file uses the same paragraph cover grammar as an embedded list, with candidates supplied by the top-level context. A selector narrows those candidates. It cannot load an absent flora.
+
 Bloom’s outer grammar groups `()`, `[]`, and `{}` in matching, properly nested pairs. Blank lines inside a group or a multiline literal belong to that group or literal. Elsewhere, after one or more blank lines, compare the next nonblank line with the first line of the current paragraph. A more deeply indented line continues that paragraph. A line at the same or lesser indentation starts a new one. A Bloom directive and its matching closing fence also form a group. Blank lines in its body are handled within the directive. A `:::` line inside a multiline literal remains part of the literal. The original text, including indentation, is passed to the kind parser.
 
 ```text
@@ -90,6 +92,7 @@ In a grammar position that admits intent, matching runs of two or more single qu
 > **`A-standalone-declarations`**: **A `.bloom` file can mix bare declarations and Bloom directives, with comments and documentation**
 > Property: A `.bloom` file starts in Bloom paragraph mode. Bare declarations use the flora available to the file. A directive must select a flora or a kind and uses the same grammar and closing line as its Markdown counterpart. An unqualified `:::{bloom}` opener in a `.bloom` file is an error. Line comments start with `//` and run to the end of the line. Doc comments start with `///` and must immediately precede the declaration they document.
 > Authority: `R-project-sources`
+> - Criterion `flora-selector` [test]: Discover a standalone file containing `:::{bloom} mermaid` around `flowchart { start --> finish }` with both Demo and Mermaid selected. Obtain only `mermaid.flowchart`. Remove Mermaid from the manifest while leaving Demo available. Report the unknown flora at the directive without accepting Demo’s reading. Repeat with a nonexistent flora name. Check that the selector ends at the closing fence.
 > - Criterion `mixed-declarations` [test]: Read the example below and find `Foo`, `Bar`, and `Baz` exactly once. Exercise both selector forms in a standalone file and obtain the same declarations as in Markdown. Reject the unqualified opener in the standalone file. After the closing `:::`, read a bare declaration from another available flora.
 > - Criterion `comments` [test]: Read the trailing comment on `Foo` and check that only `Bar` and `Baz` have documentation, each with its own doc text. Report an unattached doc comment at end of file or immediately before a directive’s closing line.
 > - Criterion `rust-attribute` [test]: Read a bare `#[derive(Serialize)]` followed on the next line by `struct Bar { }`. Pass both lines to the Rust flora as one paragraph with the attribute intact.
@@ -110,7 +113,9 @@ struct Baz {}
 
 ## Directive fences
 
-Bloom recognizes `{bloom}` and `{link}` directives with either three or more colons or three or more backticks at the start of a block line, after any source wrapper has been removed. The argument follows the closing brace on that line. A closing line uses the same character at least as many times as the opener, followed only by whitespace. A wrong-character line does not close the directive, and an unclosed directive is an error. Enclosing Markdown containers can use longer fences. Ordinary code fences remain literal; recognizing a Bloom directive does not scan other code examples for directives.
+For a link without options or a body, prefer the [single-line shorthand](references.md#link-directives). The following rules apply to fences.
+
+Bloom recognizes `{bloom}` and `{bloom:link}` directives with either three or more colons or three or more backticks at the start of a block line, after any source wrapper has been removed. The argument follows the closing brace on that line. A closing line uses the same character at least as many times as the opener, followed only by whitespace. A wrong-character line does not close the directive, and an unclosed directive is an error. Enclosing Markdown containers can use longer fences. Ordinary code fences remain literal; recognizing a Bloom directive does not scan other code examples for directives.
 
 The two fence forms give Bloom the same directive argument and body. This is a Bloom extraction rule: trust-but-verify’s Markdown outline provider recursively outlines colon bodies but treats backtick bodies as literal. Link source ownership skips the directive’s own block and any descendants, as defined in [References and links](references.md#source-ownership).
 

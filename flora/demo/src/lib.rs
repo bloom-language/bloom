@@ -7,13 +7,13 @@ export_flora!(Vocabulary {
     kinds: &[
         Definition {
             name: "functions",
-            supports: &[],
+            supports: &[("core", "top-level")],
             construct: functions,
             grammar: include_str!(concat!(env!("OUT_DIR"), "/functions.json"))
         },
         Definition {
             name: "chart",
-            supports: &[("core", "code")],
+            supports: &[("core", "code"), ("core", "top-level")],
             construct: chart,
             grammar: include_str!("chart.json")
         },

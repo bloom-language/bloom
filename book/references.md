@@ -1,6 +1,6 @@
 # References and links
 
-A declaration reference identifies a Bloom declaration by its root declaration’s file and declaration path. A fenced directive in Markdown or a source comment can link an artifact's outline node to that declaration. The target declaration's kind determines what the link means.
+A declaration reference identifies a Bloom declaration by its root declaration’s file and declaration path. A shorthand or fenced directive in Markdown or a source comment can link an artifact's outline node to that declaration. The target declaration's kind determines what the link means.
 
 > **`A-declaration-reference`**: **References resolve by explicit file and declaration path**
 > Property: A declaration reference follows the syntax in [Writing a reference](#writing-a-reference): either a bare declaration name or a file path including its extension followed by the first unescaped colon and a dotted declaration path. Explicit paths are workspace-relative unless they begin with `./` or `../`. A bare name searches all configured project sources and must have exactly one match. A backslash escapes the next character in either part; a trailing backslash is invalid. Resolution requires exactly one target and never substitutes a Rust module path or a filename-derived namespace.
@@ -12,9 +12,11 @@ A declaration reference identifies a Bloom declaration by its root declaration�
 > - Criterion `invalid-target` [test]: Reject references with an empty file or declaration component, an undiscovered file, a missing declaration, or multiple declarations at the target path; report the offending reference rather than choosing a target.
 > - Criterion `blossom-path` [test]: Let `Configuration` blossom into `Foo`, then `Foo` into `Bar`. Resolve `spec/configuration.bloom:Configuration.Foo.Bar` to the final declaration even when both products have no source location.
 
-> **`A-incoming-links`**: **Fenced links preserve their source and content and are validated by their target**
-> Property: A `{link}` directive uses the [fenced link syntax](#link-directives) with a declaration reference as its argument. Bloom resolves the target and passes the owning outline node’s `NodeId`, options, and body to that declaration’s `validate-link` method during loading. Ownership follows [Source ownership](#source-ownership), excluding the link directive’s own block and descendants. The target interprets the options and body and can inspect the source through the host context. Rejection is a loading error with the directive’s source location and the validator’s explanation. Acceptance does not establish a criterion.
+> **`A-incoming-links`**: **Links preserve their source and content and are validated by their target**
+> Property: A `{bloom:link}` directive accepts a declaration reference in [shorthand or fenced form](#link-directives). Shorthand supplies empty options and an empty body. Bloom resolves the target and passes the owning outline node’s `NodeId`, options, and body to that declaration’s `validate-link` method during loading. Ownership follows [Source ownership](#source-ownership), excluding the link directive’s own block and descendants. The target interprets the options and body and can inspect the source through the host context. Rejection is a loading error with the directive’s source location and the validator’s explanation. Acceptance does not establish a criterion.
 > Authority: `R-declaration-links`
+> - Criterion `shorthand` [test]: In a source comment and in Markdown, replace a standalone `` {bloom:link}`foo` `` with an empty colon fence and then an empty backtick fence targeting `foo`. Check one call per version with the same owner, target, empty options and empty body. Repeat with an explicit file path and verify that the next line is outside the shorthand.
+> - Criterion `invalid-link` [test]: Reject an empty reference, an unterminated shorthand, and a fenced link without a target. Report the source location. For both forms reject unresolved or ambiguous references before calling any validator. Ignore literal examples in code and strings.
 > - Criterion `comment-owner` [test]: Put fenced links on sibling Rust items, including a derive attribute between a comment and its item. With both `//` and `///` wrappers, pass the respective item NodeIds. Report an error if no owner exists instead of choosing a nearby item.
 > - Criterion `markdown-owner` [test]: Place a link directly in a Markdown section and another inside an existing colon-fenced container. Pass the enclosing section and container respectively, never the link block or paragraphs in its body. A link in a sibling section stays owned by that section. Preserve the outline provider’s file-root owner where applicable.
 > - Criterion `fenced-content` [test]: Read equivalent colon- and backtick-fenced links in Markdown and Rust comments. Pass identical options and body text to the same target, preserving multiline body indentation after wrapper removal. Empty options and body become an empty list and string. Report missing or mismatched closers and malformed option lines at their source locations.
@@ -54,11 +56,21 @@ The second example selects the blossom `Foo` of `Configuration`. The third uses 
 
 ## Link directives
 
-Use the declaration reference as the argument of a fenced `{link}` directive. Colon and backtick fences are equivalent for Bloom directives; [Parsing Bloom](parsing.md#directive-fences) defines their boundaries. Options are initial `:key: value` lines. A blank line separates options from the body. With no options, the body can start on the following line. Option names match `[A-Za-z_][A-Za-z0-9_-]*`; the value is the rest of the option line after the second colon and at most one separating space. Keys and values are strings; Bloom preserves their order and repeated keys for target validation. No options produces an empty list, and no body produces an empty string. This initial syntax does not require inline attributes or YAML option blocks.
+Prefer the shorthand when there are no options or body. Put the reference between backticks immediately after `{bloom:link}`. These comments are equivalent when attached to the same item.
 
 ```rust
-// :::{link} spec/configuration.bloom:Configuration
+// {bloom:link}`foo`
+```
+
+```rust
+// :::{bloom:link} foo
 // :::
+```
+
+Use the declaration reference as the argument of a fenced `{bloom:link}` directive. Colon and backtick fences are equivalent for Bloom directives; [Parsing Bloom](parsing.md#directive-fences) defines their boundaries. Options are initial `:key: value` lines. A blank line separates options from the body. With no options, the body can start on the following line. Option names match `[A-Za-z_][A-Za-z0-9_-]*`; the value is the rest of the option line after the second colon and at most one separating space. Keys and values are strings; Bloom preserves their order and repeated keys for target validation. No options produces an empty list, and no body produces an empty string. This initial syntax does not require inline attributes or YAML option blocks.
+
+```rust
+// {bloom:link}`spec/configuration.bloom:Configuration`
 pub struct Configuration {
     pub telemetry: bool,
 }
@@ -67,7 +79,7 @@ pub struct Configuration {
 The Rust struct kind treats this empty-options, empty-body link as implementation correspondence. Other kinds can interpret their links differently. A kind can use a `tag` option to identify a test, alongside other metadata and explanatory text:
 
 ````rust
-// ```{link} spec/configuration.bloom:config
+// ```{bloom:link} spec/configuration.bloom:config
 // :tag: test
 // :covers: persistence
 //
@@ -90,7 +102,7 @@ In Markdown, a link uses the nearest enclosing outline container outside its own
 
 Settings are saved whenever the user changes them.
 
-:::{link} spec/configuration.bloom:config
+:::{bloom:link} spec/configuration.bloom:config
 :tag: explanation
 
 This section describes when persistence occurs.
@@ -99,7 +111,7 @@ This section describes when persistence occurs.
 
 In Rust, the source language’s comment attachment identifies the owning item, including when attributes intervene. Link directives use the same consecutive `//` or `///` comment extraction and source mapping as [declaration sections](parsing.md#writing-declarations-in-rust-comments). A directive must close within its comment run. Source text inside strings is not scanned as comments.
 
-Bloom consumes the outline structure supplied by trust-but-verify. It does not define new `{outline}` or `{linked}` directives. A link’s body is input to validation, distinct from the source artifact’s content. The `{bloom}` directive introduces declarations; a `{link}` body is not recursively scanned for declarations or links.
+Bloom consumes the outline structure supplied by trust-but-verify. It does not define new `{outline}` or `{linked}` directives. A link’s body is input to validation, distinct from the source artifact’s content. The `{bloom}` directive introduces declarations; a `{bloom:link}` body is not recursively scanned for declarations or links.
 
 ## Two kinds of node
 

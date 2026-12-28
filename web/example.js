@@ -1,7 +1,7 @@
 const samples = {
   "demo.chart": "flowchart { start --> finish }",
   "demo.functions": "functions load, save, reset",
-  "core.spec-requirement": "req config ''Store the configuration.''",
+  "core.spec-requirement": "req config {\n    ''Store the configuration.''\n}",
   "rust.function": "fn load() -> Config {\n    flowchart {\n        start --> done\n    }\n}",
   "rust.struct": "struct Point {\n    x: i32,\n    y: i32,\n}",
   "mermaid.flowchart": "flowchart {\n    a[Start] --> b[Finish]\n}",
@@ -9,7 +9,7 @@ const samples = {
 };
 const drafts = new Map();
 
-export function example(kind) {
+export function example(kind, snapshot) {
   const panel = document.createElement("section");
   panel.className = "example";
   panel.innerHTML = `
@@ -41,6 +41,25 @@ export function example(kind) {
   }
   tabs[0].onclick = () => showDeclarations(false);
   tabs[1].onclick = () => showDeclarations(true);
+  if (snapshot) {
+    const { file, text, start, line, parse, items } = snapshot;
+    panel.querySelector("label").textContent = file + ":" + line;
+    panel.querySelector(".editor button").remove();
+    source.readOnly = true;
+    source.value = text;
+    const revealLine = numberedSource(source, line);
+    showTree(tree, source, parse.nodes, [], text, start, revealLine);
+    showHierarchy(declarations, items, index => {
+      showDeclarations(false);
+      tree.children[index].click();
+      tree.children[index].scrollIntoView({block:"nearest"});
+    });
+    // The panel has no layout until Meta attaches it to the document.
+    requestAnimationFrame(() => {
+      if (panel.isConnected) tree.firstChild?.click();
+    });
+    return panel;
+  }
   const sample = samples[kind] ?? "";
   source.value = drafts.get(kind) ?? sample;
 
@@ -106,14 +125,42 @@ export function example(kind) {
   return panel;
 }
 
-function showTree(tree, source, nodes, diagnostics = []) {
+function numberedSource(source, line) {
+  const viewport = document.createElement("div");
+  viewport.className = "file-source";
+  const gutter = document.createElement("div");
+  gutter.className = "line-numbers";
+  gutter.setAttribute("aria-hidden", "true");
+  const lines = source.value.split("\n");
+  gutter.textContent = lines.map((_, i) => i + 1).join("\n");
+  source.wrap = "off";
+  source.style.height = lines.length + "lh";
+  source.replaceWith(viewport);
+  viewport.append(gutter, source);
+
+  let initial = true;
+  return from => {
+    const row = initial ? line - 1 : source.value.slice(0, from).split("\n").length - 1;
+    const height = parseFloat(getComputedStyle(source).lineHeight);
+    const top = row * height;
+    if (initial || top < viewport.scrollTop || top + height > viewport.scrollTop + viewport.clientHeight) {
+      viewport.scrollTop = top;
+    }
+    initial = false;
+  };
+}
+
+function showTree(tree, source, nodes, diagnostics = [], text = source.value, base = 0, revealLine) {
   // Tree-sitter uses UTF-8 bytes. Textarea selections count UTF-16 code units.
   const offsets = [0];
   let bytes = 0, units = 0;
-  for (const char of source.value) {
+  let previous;
+  for (const char of text) {
     const cp = char.codePointAt(0);
     bytes += cp < 128 ? 1 : cp < 2048 ? 2 : cp < 65536 ? 3 : 4;
-    units += char.length;
+    // Textareas normalize CRLF to one code unit.
+    if (previous !== "\r" || char !== "\n") units += char.length;
+    previous = char;
     offsets[bytes] = units;
   }
   const fragment = document.createDocumentFragment();
@@ -121,7 +168,7 @@ function showTree(tree, source, nodes, diagnostics = []) {
     const row = document.createElement("button");
     row.className = node.error || node.missing ? "problem" : node.named ? "named" : "token";
     row.style.paddingLeft = (8 + 14 * node.depth) + "px";
-    const from = offsets[node.start], to = offsets[node.end];
+    const from = offsets[base + node.start], to = offsets[base + node.end];
     const label = node.named ? node.kind : JSON.stringify(node.kind);
     row.textContent = (node.missing ? "Missing " : "") + (node.field ? node.field + ": " : "") + label;
     const diagnostic = node.context && diagnostics.find(d => d.start === node.start && d.end === node.end);
@@ -141,6 +188,7 @@ function showTree(tree, source, nodes, diagnostics = []) {
       row.classList.add("active");
       source.focus({preventScroll:true});
       source.setSelectionRange(from, to);
+      revealLine?.(from);
     };
     fragment.append(row);
   }

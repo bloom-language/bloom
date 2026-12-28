@@ -14,6 +14,8 @@ Use `bloom` to [explore a workspace](inspection.md), publish declarations throug
 | --- | --- |
 | `bloom --help` | Get high-level instructions and find the command for a task. |
 | [`bloom serve`](inspection.md) | Explore the workspace’s declarations, source, parse trees, and vocabulary in Meta or through its programmatic interface. |
+| `bloom inspect` | Print the workspace snapshot, including source files, declaration roots, trees, buds and diagnostics, as JSON. |
+| `bloom parse KIND FILE` | Parse a single example against a selected kind. |
 | `bloom check` | Check the project’s declarations and evidence; fail if obligations are not established. |
 | `bloom build` | Build the project’s configured flora as WebAssembly components. |
 | `bloom mdbook` | Run Bloom as an mdBook plugin. |

@@ -9,7 +9,7 @@
 > Source: The project layout centered on `Bloom.toml`.
 
 > **`R-flora-build`**: **Projects can build and reproduce their own selection of flora**
-> Statement: Let authors select registry flora and local workspace flora in `Bloom.toml`, including dependencies inherited from the outer workspace. Resolve the selection in a disposable mirror and share its resolution in `Bloom.lock`. Build authored local flora in their own Cargo workspace.
+> Statement: Let authors select registry flora and local workspace flora in `Bloom.toml`, including dependencies inherited from the outer workspace. Use the flora name as the manifest key and require it to match the component’s exported name. Default registry package names to `flora-<name>` and allow an explicit package override. Resolve the selection in a disposable mirror and share its resolution in `Bloom.lock`. Build authored local flora in their own Cargo workspace.
 > Source: The Rust-first flora build design with a disposable Cargo workspace and a project-owned lockfile.
 
 > **`R-bloom-entry-points`**: **Readers and agents can use Bloom in their existing workflows**
@@ -57,8 +57,8 @@
 > Source: The introductory `Configuration` example and the distinction between a specification and the artifacts it constrains.
 
 > **`R-core-requirements`**: **Every project can state named requirements in Markdown**
-> Statement: Supply a core declaration kind written `req name intent`, with a Markdown body and a verification obligation. Keep the named declaration distinct from the intent expression used as its body or within other declarations.
-> Source: The choice of `req config ''...''` for the introductory requirement, reusing intent delimiters instead of introducing another fence.
+> Statement: Supply a core declaration kind written `req name` with a required braced paragraph list and a verification obligation. Admit Markdown intents and declarations supporting `#core.requirement-body`. Keep the named declaration distinct from the intent expression used as its body or within other declarations.
+> Source: The requirement-body discussion chose braces for extensibility and ordinary paragraph rules for multiple intents.
 
 > **`R-verification-workflow`**: **Authors can establish and revisit declaration obligations through evidence**
 > Statement: Distinguish declarations, their criteria, candidate evidence, and assessed results. Let authors review evidence files with their project, author evidence explicitly, and check its applicability to current declarations and subjects. A completed assessment is satisfied or unsatisfied. Insufficient support yields an unsatisfied result with suggested changes identifying the additional information needed. Any unsatisfied criterion prevents a successful program check.
@@ -69,7 +69,7 @@
 > Source: Embedding Bloom declarations in mdBook, including diagrams that require page-level resources.
 
 > **`R-declaration-links`**: **Artifacts can identify the declarations they support**
-> Statement: Let fenced link directives in Markdown and source comments link existing owning outline nodes to declarations through explicit file paths and declaration paths, defaulting to workspace-relative resolution with `./` and `../` opting into resolution relative to the referring file. Support colon and backtick directive fences. Preserve each link’s source NodeId, options, and body and ask the target declaration instance to validate the association during loading with host access to the source. Keep satisfaction of the declaration’s criteria a separate question. Allow a bare declaration name when it has exactly one match across the project, and provide separate lookup returning all declarations with a given name. Expose host-owned inspection views rather than resources owned by other flora. Allow references to addressable products of blossoming without requiring source text for those products.
+> Statement: Let `{bloom:link}` directives in Markdown and source comments link existing owning outline nodes to declarations through explicit file paths and declaration paths, defaulting to workspace-relative resolution with `./` and `../` opting into resolution relative to the referring file. Support colon and backtick directive fences and an equivalent shorthand with the reference between backticks for links with no options or body. Preserve each link’s source NodeId, options, and body and ask the target declaration instance to validate the association during loading with host access to the source. Keep satisfaction of the declaration’s criteria a separate question. Allow a bare declaration name when it has exactly one match across the project, and provide separate lookup returning all declarations with a given name. Expose host-owned inspection views rather than resources owned by other flora. Allow references to addressable products of blossoming without requiring source text for those products.
 > Source: The configuration correspondence example and the design discussion of paths, escaping, fenced links, and blossomed children.
 
 ## Design decisions

@@ -6,13 +6,13 @@ export_flora!(Vocabulary {
     kinds: &[
         Definition {
             name: "function",
-            supports: &[],
+            supports: &[("core", "top-level")],
             construct: rust_item,
             grammar: include_str!("function.json")
         },
         Definition {
             name: "struct",
-            supports: &[],
+            supports: &[("core", "top-level")],
             construct: rust_item,
             grammar: include_str!("struct.json")
         },

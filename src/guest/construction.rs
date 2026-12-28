@@ -29,6 +29,30 @@ pub struct DeclarationInfo {
     buds: Vec<u32>,
 }
 
+// Separate roots are constructed in isolated stores. Give the CLI snapshot
+// dense identities across the complete project, preserving guest bud order.
+pub fn renumber(items: &mut [DeclarationInfo], offset: usize) -> Result<()> {
+    let ids: BTreeMap<_, _> = items
+        .iter()
+        .enumerate()
+        .map(|(i, d)| (d.identity, (offset + i + 1) as u32))
+        .collect();
+    ensure!(ids.len() == items.len(), "Repeated declaration identity");
+    let map = |id: u32| {
+        ids.get(&id)
+            .copied()
+            .context("Unknown declaration identity")
+    };
+    for item in items {
+        item.identity = map(item.identity)?;
+        item.parent = item.parent.map(map).transpose()?;
+        for bud in &mut item.buds {
+            *bud = map(*bud)?;
+        }
+    }
+    Ok(())
+}
+
 // Each request owns a directory. Only metadata crosses stores, never a guest resource.
 struct Session {
     runtime: Arc<Runtime>,
@@ -69,8 +93,20 @@ pub fn construct(
     runtime: Arc<Runtime>,
     parsed: Arc<example::Parsed>,
 ) -> Result<Vec<DeclarationInfo>> {
+    construct_at(catalog, runtime, parsed, None)
+}
+
+pub fn construct_at(
+    catalog: Arc<Catalog>,
+    runtime: Arc<Runtime>,
+    parsed: Arc<example::Parsed>,
+    file: Option<(&str, usize)>,
+) -> Result<Vec<DeclarationInfo>> {
     let kind = parsed.kind.clone();
-    let tree = View::root(&catalog, parsed, 0)?;
+    let mut tree = View::root(&catalog, parsed, 0)?;
+    if let Some((path, start)) = file {
+        tree.origin = Some((path.into(), start.try_into()?));
+    }
     let session = Arc::new(Session {
         runtime,
         directory: Mutex::default(),
@@ -413,6 +449,7 @@ impl HostBloomContext for State {
                 parsed,
                 syntax,
                 source_id,
+                origin: None,
                 parent: None,
                 row: 0,
             })
@@ -498,7 +535,7 @@ impl Syntax {
         })
     }
 }
-pub struct Location(u32);
+pub struct Location(String);
 
 // A view points up through occurrences. Parsed data only points down, so
 // retaining a child's origin never introduces an Arc cycle.
@@ -507,6 +544,7 @@ pub struct View {
     parsed: Arc<example::Parsed>,
     syntax: Syntax,
     source_id: u32,
+    origin: Option<(String, u32)>,
     parent: Option<(Arc<View>, usize)>,
     row: usize,
 }
@@ -516,6 +554,7 @@ impl View {
             syntax: Syntax::registered(catalog, &parsed.kind)?,
             parsed,
             source_id,
+            origin: None,
             parent: None,
             row: 0,
         })
@@ -549,10 +588,7 @@ impl HostGrammar for State {
 }
 impl HostAbsoluteParseLocation for State {
     fn label(&mut self, l: Resource<AbsoluteParseLocation>) -> String {
-        match self.table.get(&l).unwrap().0 {
-            0 => "editor".into(),
-            n => format!("generated:{n}"),
-        }
+        self.table.get(&l).unwrap().0.clone()
     }
     fn drop(&mut self, l: Resource<AbsoluteParseLocation>) -> Result<()> {
         self.table.delete(l)?;
@@ -584,11 +620,20 @@ impl HostParseTree for State {
                 end,
             }
         } else {
-            let end = view.parsed.tree.source.len() as u32;
-            let location = Location(view.source_id);
+            let (label, start) = view.origin.clone().unwrap_or_else(|| {
+                (
+                    match view.source_id {
+                        0 => "editor".into(),
+                        n => format!("generated:{n}"),
+                    },
+                    0,
+                )
+            });
+            let end = start + view.parsed.tree.source.len() as u32;
+            let location = Location(label);
             ParseSpan {
                 origin: ParseOrigin::Absolute(self.table.push(location).unwrap()),
-                start: 0,
+                start,
                 end,
             }
         }
