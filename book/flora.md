@@ -7,13 +7,13 @@ Each declaration has a **kind**[^declaration-kind] supplied by a flora. In `stru
 A flora is a WebAssembly component, typically written in Rust. Bloom includes the [core flora](core.md) in every project. Authors select additional registry or local flora in [`Bloom.toml`](configuration-and-build.md). Flora use the same [component interface](component.md), so a project can add vocabulary without modifying the Bloom executable.
 
 > **`A-declaration-kind`**: **Every declaration in a program has one kind**
-> Property: A Bloom program consists of declarations. Each declaration has exactly one kind supplied by a flora. Several declarations may share a kind. Each declaration exposes an optional name determined by its kind.
+> Property: A Bloom program consists of declarations. Each recognized declaration has exactly one kind supplied by a flora. Host error placeholders have no selected kind. Several declarations may share a kind. Each declaration exposes an optional name determined by its kind.
 > Authority: `R-flora-vocabulary`
 > - Criterion `membership` [test]: Read a program with three distinct declarations, two of one kind and one of another. Enumerating the program yields exactly those declarations, each associated with its expected kind.
 > - Criterion `optional-name` [test]: Ask `struct Character` for its name and obtain `Character`. Ask two anonymous flowcharts in the same function for their names and obtain no name for either. Enumerating the program still yields two distinct flowchart declarations.
 
 > **`A-flora-kinds`**: **A WebAssembly flora supplies the syntax and verification vocabulary for its kinds**
-> Property: A flora is a WebAssembly component that declares contexts and kinds. For each kind it supplies a name, a list of references to declared contexts, a grammar in Bloom’s JSON dialect, incoming-link validation, labeled links to other declarations, validation criteria, and presentation of declaration instances.
+> Property: A flora is a WebAssembly component that declares contexts and kinds. For each kind it supplies a name, a list of references to declared contexts, a parser and optional documentation grammar in Bloom’s JSON dialect, incoming-link validation, labeled links to other declarations, validation criteria, and presentation of declaration instances.
 > Authority: `R-flora-vocabulary`; `R-declaration-presentation`; `R-declaration-links`
 > - Criterion `core-flora` [test]: With no optional flora loaded, resolve `#code` to its declaration in the core flora. Load another flora and check that its kind can reference that same context.
 > - Criterion `grammar` [test]: Load a WebAssembly flora supplying two named kinds with distinct grammars. For each name, parse an example unique to that kind and check its expected syntax tree.
@@ -22,7 +22,7 @@ A flora is a WebAssembly component, typically written in Rust. Bloom includes th
 > - Criterion `links-and-criteria` [test]: Give the two kinds different link labels and criteria. For a declaration of each, check that Bloom obtains the labels and criteria specified for that kind.
 
 > **`A-flora-grammar-dialect`**: **Flora components express item lists inline in their grammar JSON**
-> Property: Every flora supplies each kind’s grammar through the common component interface as JSON in Bloom’s dialect of Tree-sitter’s `grammar.json`. A `SYMBOL` name beginning with `paragraphs[` denotes an item list selecting exactly one context. Bloom resolves its single context reference against declared contexts and binds the reference to a list of declaration paragraphs during composition. Ordinary symbol references and literal strings retain their Tree-sitter meaning.
+> Property: A flora may document a kind’s grammar through the common component interface as JSON in Bloom’s dialect of Tree-sitter’s `grammar.json`. A `SYMBOL` name beginning with `paragraphs[` denotes an item list selecting exactly one context. Bloom resolves its single context reference against declared contexts for navigation. The parser chooses where to call `parse-declarations`. Ordinary symbol references and literal strings retain their Tree-sitter meaning.
 > Authority: `D-flora-grammar-format`
 > - Criterion `composition` [test]: Load independently built components through the same interface. In the first component’s grammar, use an item-list symbol for the core `code` context. Parse a quoted intent and an item of a matching kind supplied by the second component in that position. Exclude a kind that does not support the context.
 > - Criterion `symbol-scope` [test]: Compose a grammar containing an ordinary named rule, an item-list symbol, and a `STRING` whose value is the same spelling as that symbol. Parse examples exercising each position and check that the string matches its literal text.
@@ -64,7 +64,7 @@ For each kind, a flora provides:
 
 - A **name** for the kind of declaration.
 - A **list of context references** that grammars can use to select this kind in an item list.
-- A **grammar** in Bloom’s JSON dialect for its syntax.
+- A **parser** and optionally a documentation grammar in Bloom’s JSON dialect.
 - **Incoming-link validation** on each declaration instance, interpreting the source node, options, and body. Link options are separate from paragraph-list contexts.
 - **Labeled links** that declarations of this kind can have to other declarations. The label expresses the relationship.
 - **Validation criteria** for declarations of this kind. The flora author can define a criterion in Rust.
@@ -80,7 +80,7 @@ Bloom uses five flora. Core supplies shared contexts such as `function-body`, fl
 
 ## Building your own flora
 
-Start with the declarations that authors need to write and the questions that verification should answer. Supply their grammars, instantiate declarations from Bloom’s selected parses, and implement analysis, checking, and presentation on those instances. The [component interface](component.md) defines the methods, and [flora builds](configuration-and-build.md#resolving-and-building-the-components) describes selecting and building a local Cargo package.
+Start with the declarations that authors need to write and the questions that verification should answer. Supply their parsers, document their grammars, and implement analysis, checking, and presentation on those instances. The [component interface](component.md) defines the methods, and [flora builds](configuration-and-build.md#resolving-and-building-the-components) describes selecting and building a local Cargo package.
 
 Contexts let independently developed flora compose. A custom step kind can support the core `#code` context and appear inside a Rust function’s body without changing the Rust flora. Each flora can declare its own contexts; kind references identify the flora that owns each context.
 
@@ -125,7 +125,7 @@ A **context** describes the place where declarations appear and what they constr
 
 Context identifiers include the defining flora and a local name. The definition is shared across uses; the values belong to a particular instantiation. These declaration contexts are distinct from the host's `check-context`, which provides inspection and agent operations during assessment.
 
-Parsing an embedded declaration selects its kind and produces its parse tree without constructing the declaration. The enclosing declaration passes the selected kind path and subtree to the host with its parent identity and the values required by the list’s context. The host instantiates the child and returns a shared declaration handle for the parent’s buds. Thus grammar composition determines which kinds are eligible, while the enclosing declaration determines what its children constrain.
+The enclosing flora slices the source and calls `parse-declarations` with that view and a context. Bloom selects candidates independently for each paragraph and returns shared handles. Each parent decides which handles belong to its written syntax and which to its logical buds.
 
 ## Item lists
 

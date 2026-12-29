@@ -3,17 +3,20 @@
 Every flora implements the same WIT world. Bloom supplies the trust-but-verify context when it asks a declaration to check a criterion.
 
 > **`A-flora-component`**: **Bloom checks kinds through a shared WebAssembly component interface**
-> Property: Each flora implements the `flora` world in the [WIT draft](#wit-draft). Discovery returns contexts and kind handles. `kind.instantiate` borrows a selected parse tree and receives a parent, context values, and a borrowed Bloom context. Declaration resources expose contents, incoming/outgoing link contributions, criteria, buds, rendering, and incoming-link validation. Criterion resources assess through a borrowed check context. For every declaration the host selects the kind by its vocabulary path, calls its constructor with the input tree, and wraps the returned resource in a host declaration handle. The parent supplies any child address component at construction. Its buds are host-provided declaration handles. Parent-supplied context values identify the subjects constrained by children.
+> Property: The [WIT draft](#wit-draft) extends the snapshot interface with verification and presentation. Each kind receives a borrowed Bloom context, a host-reserved identity and a source view. Bloom wraps a returned flora declaration and mediates calls between components. Declarations expose shallow diagnostics, syntax, properties, contents and logical buds. Criterion resources assess through a borrowed check context.
 > Authority: `R-flora-vocabulary`; `R-verification-graph`; `R-declaration-presentation`; `R-declaration-links`
 > - Criterion `discovery` [test]: Load two independently built flora through the same host bindings. From each, obtain its declared contexts and a kind resource and read the expected grammar from that resource.
 > - Criterion `parsed-instance` [test]: Parse two adjacent named structs in a `rust.struct` section. Read each selected parse snapshot and check that its root covers only the corresponding struct. Instantiate each declaration and check that its name and contents describe only that struct, including on a later call after instantiation returns.
 > - Criterion `check-context` [test]: Invoke `assess` on criteria of two declarations of the same kind with distinct host validation contexts. Check in the host that each invocation receives a borrow of the context associated with its declaration.
 > - Criterion `incoming-links` [test]: Link two outline nodes to one declaration with different option lists and bodies. Invoke validation and then a criterion check; inspect the same source NodeIds, options, and bodies in both calls. Confirm that a sibling declaration receives neither link.
 > - Criterion `validate-link` [test]: Invoke validation on two instances of one kind. Through the supplied host context inspect each link’s source node and return different decisions based on instance contents and link inputs. Report an error for rejection or a failed call, retaining the explanation and source location; acceptance does not mark a criterion satisfied.
-> - Criterion `blossom-products` [test]: Generate an input tree for a kind in another flora and request its instantiation. Supply component `Foo`, distinct from the optional declaration name, and return the resulting host handle from `buds`. Return a second child from a different flora in the same list and read the expected contents through each handle. Resolve that address and call the retained declaration in its owning component without an outline selector.
+> - Criterion `blossom-products` [test]: Generate source for a kind in another flora and request its parsing. Supply component `Foo`, distinct from the optional declaration name, and return the resulting host handle from `buds`. Return a second child from a different flora in the same list and read the expected contents through each handle. Resolve that address and call the retained declaration in its owning component without an outline selector.
 > - Criterion `enclosing-outlines` [test]: Instantiate identical diagrams under sibling functions with distinct implementation outline IDs supplied through context values. Trace both requests through the host to the selected flowchart kind. Inspect each child through its returned handle and observe its own enclosing subject; a standalone child receives no invented enclosing subject. Preserve multiple enclosing subjects when the context contract requires them.
 
 ## Constructing declarations
+
+A declaration returns named `property-value` resources for inspection. Pass an entire plain subtree to `from-json`. Use `from-declaration` for a host handle, then combine values with `sequence` and `object`. Field names are unique within an object. Bloom reserves `$declaration` for references in the [inspection snapshot](inspection.md#inspect-the-constructed-declarations). The host follows each referenced identity once even when several properties, syntax and buds share it.
+
 
 ### Worked example: a Rust function with a Mermaid flowchart
 
@@ -26,9 +29,9 @@ sequenceDiagram
     participant Host as Bloom host
     participant Mermaid as Mermaid flora
 
-    Host->>Rust: Instantiate load_configuration from its parse
-    Rust->>Host: instantiate-child(flowchart kind, chart subtree,<br/>function identity, address, context, options)
-    Host->>Mermaid: flowchart kind.instantiate(...)
+    Host->>Rust: parse-declaration(context, identity, source)
+    Rust->>Host: parse-declarations(core.code, body slice)
+    Host->>Mermaid: parse-declaration(context, child identity, paragraph)
     Mermaid-->>Host: Chart instance (flora-declaration)
     Note over Host: Wrap the Mermaid component and chart instance
     Host-->>Rust: Chart handle (declaration)
@@ -41,8 +44,8 @@ sequenceDiagram
     Mermaid-->>Host: Flowchart contents
 ```
 
-1. **Select the child.** The function's parse identifies the Mermaid flora, its `flowchart` kind, and the subtree containing the home-directory and `/etc` decisions. The Rust constructor passes that selection to `bloom-context.instantiate-child`, supplying the function's identity as parent and the context values identifying the function the chart constrains.
-2. **Keep the handle.** Bloom calls the selected Mermaid kind's `instantiate`. On success, Mermaid returns its own `flora-declaration` for this chart. Bloom retains the resource with its component instance and gives Rust a host-defined `declaration` handle for the pair. The Rust function stores that handle. A failed constructor returns no child handle.
+1. **Select the child.** Rust slices the function body and asks Bloom to parse it in `#core.code`. Bloom offers the diagram paragraph to eligible kinds. Each receives an identity with the function as parent.
+2. **Keep the handle.** Bloom calls the selected Mermaid kind's `parse-declaration`. On success, Mermaid returns its own `flora-declaration` for this chart. Bloom retains the resource with its component instance and gives Rust a host-defined `declaration` handle for the pair. The Rust function stores that handle. A kind can decline the paragraph. Bloom supplies an error handle when no kind accepts it.
 3. **Visit the same chart.** Later, the host traverses the function and calls `buds(context)`. The function returns a list with a clone of its stored handle. Calling `contents()` on that handle reaches the original chart in the Mermaid component, which supplies its serialized contents. The chart can be anonymous because the wrapper already identifies both the component and the instance.
 
 #### Where a declaration handle dispatches
@@ -68,19 +71,17 @@ flowchart LR
 
 The kind path selects a constructor in the vocabulary used for the parse. A declaration address such as `spec/game.md:run` identifies an instance. Forwarding through a retained handle requires no project-wide map from identities to live resources.
 
-Each kind receives a borrowed `bloom-context` when asked for its grammar. It calls `create-grammar-from-json` with the grammar description. The host can register every grammar before resolving context references. A flora obtains a registered grammar through `grammar-for` and passes it with generated source to `bloom-context.parse`. The grammar describes the syntax and the context supplies the eligible vocabulary. Parsing does not instantiate a declaration.
+A source exposes `text()`, `slice(range)` and `clone()`. Slices use half-open UTF-8 byte ranges relative to the current view. Bloom validates boundaries and keeps absolute locations private. Slicing the function body gives its first byte offset zero, even when the function moves.
 
-A constructor borrows a host-owned `parse-tree`. Its `json()` method returns one parse for local traversal. Every byte range in that value is relative to that tree’s input. The tree’s `span()` places its input in a `parse-origin`, either a parent tree or an absolute location such as the editor buffer or a generated source. Follow these resources to translate a diagnostic. Generated sources have their own locations even if their text also occurs in the editor.
+Bloom reserves an identity before calling a kind. A provisional declaration and its children may be dropped without a callback. Parsing must have no externally visible side effects. Bloom records the returned name and checks the identity. Numeric labels in Meta are local to the snapshot.
 
-Only a selected embedded declaration yields a further tree. Use `subtree-from-path` with zero-based child indices counting punctuation, or `subtree-from-json` with the embedding node including its parent-relative range. Both return the host’s existing selection and its own grammar. An identifier, modified node or ambiguous match is an error. A flora cannot supply arbitrary JSON as a constructor input.
+The flora chooses which subparses belong in `syntax()`. Token highlights carry capture names and local spans. Embedded handles must originate within the enclosing source, in source order without overlap. Each declaration reports only its own diagnostics. Bloom projects nested diagnostics and highlights through these edges. A flora decides its own recovery status independently of its children.
 
-A flora can instantiate children eagerly, defer them until `buds(context)`, or combine the two. It retains handles so repeated calls return the same logical identities. The SDK memoizes lazy enumeration, including failures. A `fresh-id` supports ordering, hashing and cloning. Numeric labels in Meta are local to inspection.
-
-A blossom uses `instantiate-child` with its target kind path and a synthesized input tree. The tree describes the constructor input even when there is no authored text or source span. The parent supplies the optional address component when it asks the host to instantiate the child. It retains the host handles and returns a list of them from `buds`, even when the children belong to several flora. Re-enumerating retained children preserves their identities.
+Use `generated-source` and `parse-declaration` for an exact target, even within the same flora. Generated text has its own origin. The SDK memoizes lazy buds, including failures. A chart may participate in both syntax and buds, a quoted intent only in syntax, and a generated function only in buds.
 
 ## Bloom context and declaration views
 
-A host-owned `bloom-context` resolves declaration paths and finds all declarations with a given name. It returns opaque host-owned `declaration-view` resources. These expose identity, optional name, flora and kind path, optional source and parse tree, serialized contents, and criterion identities. They never expose the defining flora's declaration resource. A generated declaration can lack source provenance and an inspectable source parse even though its constructor received a synthesized tree. A flora may privately cache its own objects; no cross-flora downcast protocol is required.
+A host-owned `bloom-context` resolves declaration paths and finds all declarations with a given name. It returns opaque host-owned `declaration-view` resources. These expose identity, optional name, flora and kind path, optional source and inspection properties, serialized contents, and criterion identities. They never expose the defining flora's declaration resource. A generated declaration can lack source provenance and an inspectable source parse even though its constructor received a synthesized tree. A flora may privately cache its own objects; no cross-flora downcast protocol is required.
 
 Instantiation and bud construction can request child instantiation through this context. Link contribution and assessment use its lookup operations. `check-context.bloom()` provides the same lookup operations within an assessment's observation scope. Criterion results are obtained through `check-context.read` using the criterion identity: the host assesses on demand and returns the complete evidence record only for a satisfied criterion. Unsatisfied prerequisites and dependency cycles are errors.
 

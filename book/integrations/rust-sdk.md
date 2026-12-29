@@ -52,48 +52,29 @@ A kind supplies its grammar and tells Bloom which contexts it supports. Bloom pa
 trait Kind {
     fn name(&self) -> &str;
     fn contexts(&self) -> Vec<ContextId>;
-    fn grammar(&self) -> Grammar;
-    fn can_blossom(&self) -> bool;
-    fn instantiate(
+    fn grammar(&self) -> Option<String>;
+    fn parse_declaration(
         &self,
         bloom: &BloomContext,
-        parent: NodeId,
-        context: Option<ContextId>,
-        options: &[LinkOption],
-        input: &ParsedJson,
-    ) -> Result<Arc<dyn Declaration>, Error>;
+        identity: FreshId,
+        input: &Source,
+    ) -> Option<FloraDeclaration>;
 }
 ```
 
-`Grammar` wraps a host resource created with `bloom-context.create-grammar-from-json`. A build script can call `bloom_sdk_build::grammar("grammar.js", "grammar.json")` to evaluate trusted JavaScript with upstream Tree-sitter and write the result into Cargo’s output directory. Embed that JSON in the component. JavaScript execution stays at build time. The SDK offers Tree-sitter-style grammar constructors with a Bloom composition point selecting a single context:
+The optional grammar documents a kind. A build script can call `bloom_sdk_build::grammar("grammar.js", "grammar.json")` to evaluate trusted JavaScript during the build. Embed that JSON in the component. A kind can use a completely different parser internally.
 
-```rust,ignore
-field("body", declarations_list(context("core", "code")))
-```
-
-A singular `declaration` builder accepts the same context selector as `declarations_list`. Every kind is also an implicit context accepting that kind. The grammar flora spells these operations `:declaration` and `:declarations`.
-
-The enclosing grammar supplies punctuation such as braces. The SDK lowers this constructor to `paragraphs[#core.code]`; authors do not write that transport spelling themselves. A kind can advertise multiple contexts, but each declaration list selects exactly one. Broader categories use shared contexts, not `any` or `all` expressions.
-
-Bloom determines paragraph extents with its independent cover grammar before dispatching to kind grammars; explicit sections use their fenced extent. Kind lexical controls do not redefine those boundaries. Bloom requires exactly one applicable kind for each declaration, independently of precedence inside a kind's grammar.
-
-The selected parse includes the kind and parse tree for each embedded declaration, without instantiating it. The enclosing declaration calls the host through `BloomContext` with the selected kind path, subtree, parent identity, context, and values. It retains the returned host declaration handle for its buds. For example, it supplies the enclosing function identity to a child admitted in a function-body context. The SDK preserves the flora-qualified `ContextId`, including when the child kind comes from another flora.
-
-`ParsedJson` still wraps the WIT parse snapshot in this draft. Typed parse traversal and the snapshot schema remain open; the SDK must preserve the selected input when it offers a more convenient representation.
+The prototype SDK offers a small cursor for the bundled examples. Consuming the first token commits to reporting errors. The cursor preserves token captures and recovers a partial instance after a later error. A parser can delegate a source slice through `BloomContext::parse_declarations` and retain the handles in syntax, buds or both. Implement the generated guest traits directly for a different recovery policy.
 
 ### Identity is a host service
 
-The setting implementation asks the directory for an identity before constructing the declaration:
+Bloom reserves a distinct identity for each declaration before calling its constructor, even when two declarations have identical inputs. The constructor receives the owned handle and keeps it with the declaration.
 
 ```rust,ignore
-let id = self.directory.fresh(Entry::Declaration(DeclarationEntry {
-    parent,
-    name: Some(name.clone()),
-}));
-let declaration = Setting { id, name, description };
+let declaration = Setting { id: identity, name, description };
 ```
 
-`Directory::fresh` calls the host. It always allocates a distinct identity, even when metadata matches an existing entry. `lookup` retrieves metadata, not a declaration object. A declaration stores the returned handle and returns a clone from `identity()`; cloning preserves logical identity. The SDK exposes identity equality, ordering, and hashing for Rust maps and sets using the host's identity semantics, without implying stability across runs.
+The directory provides read-only metadata lookup. A child can find its parent during construction. Bloom records the optional name when the constructor returns and checks that the returned declaration has the reserved identity. The declaration returns a clone from `identity()`. The SDK exposes identity equality, ordering, and hashing for Rust maps and sets using the host's identity semantics, without implying stability across runs.
 
 The parent may be an outline node or a declaration's fresh identity. A criterion obtains its own identity using a criterion entry containing its owner's identity and its criterion name. Neither an optional display name nor a reference path substitutes for identity.
 
@@ -101,7 +82,7 @@ The parent may be an outline node or a declaration's fresh identity. A criterion
 > Property: The SDK forwards instantiation inputs without losing parent, context, options, or parse data. Identity allocation and metadata lookup use the host directory shared across flora. Cloned identity handles preserve equality, ordering, and hashing; distinct allocations remain distinct regardless of names or metadata.
 > Authority: `R-rust-flora-sdk`
 > - Criterion `instantiate-inputs` [test]: Instantiate two declarations with distinguishable parents, contexts, options, and selected parses. Inspect the inputs in Rust and the resulting declaration contents through the host; no data crosses between instances. Include an embedded child whose context is defined by a different flora and check that its parent supplies the expected context values when constructing buds.
-> - Criterion `directory` [test]: Allocate equal metadata twice and observe distinct identities. Clone one handle and use both handles as equal keys in Rust hash and ordered maps. Retrieve matching metadata through the host directory from another flora.
+> - Criterion `directory` [test]: Generate two children with identical names and inputs under one parent. Observe distinct host-issued identities and the same parent in both entries. Clone one handle and use both handles as equal keys in Rust hash and ordered maps. Retrieve matching metadata through the host directory from another flora.
 > - Criterion `parent-and-owner` [test]: Construct declarations with outline and fresh parents and a criterion owned by one declaration. Check the directory entries retain those exact relationships.
 
 ## Implementing declarations and building the graph
@@ -128,7 +109,7 @@ The two link methods contribute edges; they do not return all edges in the assem
 
 The documentation declaration validates whether a source is an acceptable document. That admits the association; the exactly-one-document rule belongs to a criterion so it can consider the complete incoming set. Successful link validation does not establish satisfaction.
 
-`criteria()` exposes the declaration's criterion objects. A criterion can retain shared declaration state and its own host-issued identity. Repeated exposure of the same criterion must not accidentally allocate a new logical identity. `buds()` exposes authored children and generated declarations, retaining optional child address components separately from identities and display names. For a generated child the flora builds the input tree and supplies it with the target kind path to the same host constructor. The host receives the declaration resource as the return value of the selected kind’s `instantiate` call.
+`criteria()` exposes the declaration's criterion objects. A criterion can retain shared declaration state and its own host-issued identity. Repeated exposure of the same criterion must not accidentally allocate a new logical identity. `buds()` exposes authored children and generated declarations, retaining optional child address components separately from identities and display names. For a generated child the flora supplies a generated source and the target kind path to Bloom. The host receives the declaration resource as the return value of the selected kind’s `parse-declaration` call.
 
 > **`A-rust-sdk-declaration`**: **Rust declaration operations preserve graph contributions and child objects**
 > Property: The SDK exposes the Rust declaration's identity, name, contents, incoming and outgoing contributions, criteria, and buds through the corresponding WIT operations. It preserves link metadata, child components, and the logical identities of retained objects. Link validation forwards the supplied context and its result without establishing criterion satisfaction.

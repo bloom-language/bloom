@@ -4,7 +4,7 @@ Markdown lets an author explain why a specification matters beside the declarati
 
 Two questions drove paragraph parsing. How much text belongs to this declaration? Which kind can read that text? A single combined grammar was attractive for cross-flora extension points. What the author needs when two kinds accept the same paragraph, though, is an ambiguity they can resolve with a selector. Fixing the paragraph extent first lets us specify that outcome independently of how the flora parsers implement it.
 
-Bloom uses a Tree-sitter external scanner for the cover grammar. Lowering a list introduces paragraph tokens independent of the loaded kinds. A candidate grammar sees only the selected paragraph bytes, and any lists it contains obey the same rule recursively. Adding a grammar can make an existing reading ambiguous without regenerating the enclosing parser. A combined choice among all supporting grammars would leave that decision to parser generation or conflict resolution.
+Bloom’s shared scanner determines paragraph extents independently of the loaded kinds. A candidate parser sees only the selected paragraph bytes, and any lists it contains obey the same rule recursively. Adding a grammar can make an existing reading ambiguous without regenerating the enclosing parser. A combined choice among all supporting grammars would leave that decision to parser generation or conflict resolution.
 
 The [boundary examples](../parsing.md#examples-of-declaration-boundaries) preserve three cases to try together:
 

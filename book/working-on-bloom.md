@@ -4,7 +4,7 @@ Start with [What is a Bloom program?](program.md) for the core design and [Speci
 
 ## Try a project
 
-Use a trusted project. Preparing flora runs Cargo, including build scripts, and compiles native parsers. Install the Wasm target and a C compiler. From the repository root:
+Use a trusted project. Preparing flora runs Cargo, including build scripts. Install the Wasm target. From the repository root:
 
 ```sh
 rustup target add wasm32-wasip2
@@ -30,17 +30,15 @@ cargo run --locked -- serve
 
 Open the printed loopback URL. Follow `rust.function`, then `#core.code` in the body rule, then `mermaid.flowchart`. Switch between **Rules** and **Raw JSON**. The browser reads the entire catalog from `/api/vocabulary`. Use `--port 0` for an available port or pass paths to prebuilt components after `serve` to replace the default set. Restart the host after rebuilding a component.
 
-The example editor needs a C compiler on the host. On first use of a kind, Bloom generates a native Tree-sitter parser from the loaded grammar in a temporary directory and caches it for the server session. Use trusted local components. To try the same operation programmatically, send up to 32 KiB of example text.
+The editor invokes the selected Wasm kind. Flora can parse source without supplying a grammar. Try the same operation programmatically with up to 32 KiB of input.
 
 ```sh
 curl --json '{"kind":"rust.function","source":"fn load() {\n  flowchart { a --> b }\n}"}' http://127.0.0.1:3000/api/parse
 ```
 
-The response contains `valid` and a preorder list of nodes with depth, kind, field, named status, half-open UTF-8 byte ranges and error and missing flags. The flattened `nodes` use editor coordinates. In `parses`, each independent parse records its root row, grammar and range relative to `parent_row` or the root input. `diagnostics` reports unmatched or ambiguous paragraphs and candidate names. A recovered tree with syntax errors has `valid: false`.
+The response contains `valid`, aggregate `diagnostics`, logical `declarations` in bud order and `records` for the whole inspection, including embedded syntax and unresolved alternatives. Follow `syntax[].embedded`, `buds` and `alternatives` by identity. Each record has shallow diagnostics and token captures in local half-open UTF-8 bytes. Its own start and end refer to the root input or its generated origin. In `properties`, a value such as `{"$declaration": 2}` refers to the record with identity 2 in this snapshot. Only Bloom can emit that reserved key from a declaration handle. A property can refer to a record absent from both syntax and buds. Error declarations preserve positions in the sequence. A partial declaration remains inspectable.
 
-A valid example also returns `declarations` in the order obtained by following buds. Each entry gives its request-local identity, kind, optional name, parent, context, contents, bud identities and any address component and context options. For authored declarations, `node` indexes the submitted tree from zero. For generated declarations, `node` is null and `generated` contains the generated source and nodes with local byte ranges. A constructor failure sets `construction_error` and leaves `declarations` empty. The playground limits construction to 16 levels, 64 instances and 64 generated parse requests per example, each with up to 32 KiB of input.
-
-Rebuild the components after changes to `wit/discovery.wit`. This prototype world extends [vocabulary discovery](roadmap.md#bloom-browse-flora) with host grammar and parse-tree resources, a borrowed directory and construction context, and separate host and guest declaration resources. Without a manifest, or with explicit component paths or `--demo`, the playground loads prebuilt artifacts directly. The sample grammars illustrate a subset of the languages. The [full WIT draft](component.md#wit-draft) describes later operations.
+Rebuild all components after changes to `wit/discovery.wit`. This is the active snapshot interface. The [full WIT draft](component.md#wit-draft) also describes future verification and presentation. The sample parsers cover a subset of their languages. The prototype guards against runaway recursion at 16 nested parser calls. Siblings, generated sources and speculative attempts share no fixed count budget. Each live candidate retains a Wasm instance, so large expansions can consume substantial memory.
 
 ### Try the demo flora
 
@@ -50,7 +48,7 @@ Run the following command from the repository root after building all four compo
 cargo run --locked -- serve --demo
 ```
 
-Open `demo.functions` and enter `functions load, save with charts`. Inspect the generated functions and their embedded charts in **Declarations**. Open `rust.function` and change `done` to `finish` in the default sample. Both `demo.chart` and `mermaid.flowchart` now match. Select the diagnostic to highlight the paragraph. Restrict it to Mermaid by replacing the paragraph with the following section.
+Open `demo.functions` and enter `functions load, save with charts`. Inspect the generated functions and their embedded charts in **Buds**. Open `rust.function` and change `done` to `finish` in the default sample. Both `demo.chart` and `mermaid.flowchart` now match. Open **Syntax** and select the diagnostic to highlight the paragraph. Restrict it to Mermaid by replacing the paragraph with the following section.
 
 ```text
     :::{bloom} mermaid.flowchart
@@ -62,13 +60,13 @@ Open `demo.functions` and enter `functions load, save with charts`. Inspect the 
 
 Use Rust integration tests as the primary way to review implementation progress. At the start of each milestone, draft integration tests for review before implementing the behavior. Show what an author writes, the command they run, and the result they should see. Revisit those same tests when assessing the milestone. When reporting progress, link the relevant tests, show the key inputs and assertions, and say what passed and what remains untested. Supplement these examples with focused checks for properties the CLI cannot demonstrate, such as parser provenance or browser navigation.
 
-Use `.expect_declarations(...)` to show the declaration hierarchy in bud order. The helper checks identities and parent links and shows leaf contents with a `|` prefix. Use `.expect_parses(...)` to show each grammar and its half-open byte range relative to the enclosing parse or root input. Keep direct `.json()?` assertions for details those views omit, such as generated source identities and diagnostic candidates.
+Use `.expect_declarations(...)` to show the declaration hierarchy in bud order. The helper checks identities and parent links and shows leaf contents with a `|` prefix. Use `.expect_parses(...)` to show each syntax declaration and its half-open byte range within its origin. Keep direct `.json()?` assertions for details those views omit, such as generated source identities and diagnostic candidates.
 
 ### Test a single example
 
-Run `cargo run --locked -- parse rust.function src/lib.rs` with a file containing one example of the selected kind. The command accepts the same component paths or `--demo` as `serve`. It prints the same JSON as `/api/parse`. Invalid parses and construction failures produce JSON and a failing exit status. Command errors go to stderr.
+Run `cargo run --locked -- parse rust.function src/lib.rs` with a file containing one example of the selected kind. The command accepts the same component paths or `--demo` as `serve`. It prints the same JSON as `/api/parse`. Partial and erroneous parses produce JSON and a failing exit status. Command errors go to stderr.
 
-The Rust integration tests in `tests/examples.rs` need the Wasm target and a C compiler. Run all of them or select one by name.
+The Rust integration tests in `tests/examples.rs` need the Wasm target. Run all of them or select one by name.
 
 ```sh
 cargo nextest run --locked -p bloom --test examples

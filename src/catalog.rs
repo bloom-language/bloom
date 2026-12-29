@@ -11,8 +11,6 @@ pub struct Catalog {
 }
 #[derive(Serialize, Default)]
 pub struct Kind {
-    #[serde(skip)]
-    pub parser: std::sync::OnceLock<Result<crate::example::Grammar, String>>,
     pub supports: BTreeSet<String>,
     pub grammar: Value,
     pub uses: BTreeSet<String>,
@@ -68,11 +66,13 @@ impl Catalog {
             },
         )?;
         kind.supports.insert(id.clone());
-        let rules = kind.grammar["rules"]
-            .as_object()
-            .with_context(|| format!("Missing grammar rules for {id}"))?;
-        for rule in rules.values() {
-            references(rule, &mut kind.uses);
+        if !kind.grammar.is_null() {
+            let rules = kind.grammar["rules"]
+                .as_object()
+                .with_context(|| format!("Missing grammar rules for {id}"))?;
+            for rule in rules.values() {
+                references(rule, &mut kind.uses);
+            }
         }
         self.kinds.insert(id, kind);
         Ok(())

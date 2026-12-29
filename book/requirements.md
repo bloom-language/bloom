@@ -37,7 +37,7 @@
 > Source: The Bloom design choice that blossoming is an optional capability of a kind.
 
 > **`R-cross-flora-contexts`**: **Flora authors can open a grammar context to declarations from other flora**
-> Statement: A flora author can describe which kinds fit an item list by selecting one context; kinds may advertise several contexts. A context describes where declarations appear and what they constrain, including the values their enclosing declaration supplies when instantiating them from selected parses. Another flora can contribute a matching kind without an edit to the enclosing grammar. The enclosing flora supplies the child’s kind path and input tree to the host. The host invokes the owning component, retains the resulting declaration, and returns a host declaration handle usable across flora. Authors can write quoted intent in every item list regardless of its selected context.
+> Statement: A flora opens a declaration list by choosing a context. Another flora can contribute matching kinds without editing the enclosing parser. Bloom invokes each eligible component and returns host declaration handles. Core contributes quoted intent to requirement and function bodies.
 > Source: The design of `paragraphs[#context]` as a context shared across flora.
 
 > **`R-verification-graph`**: **Bloom programs can be verified through trust-but-verify**
@@ -84,16 +84,16 @@
 > Reconsider when: File moves or cross-workspace references require an explicit abstraction beyond workspace-relative source paths.
 
 
-> **`D-tree-sitter-parser`**: **Use upstream Tree-sitter to generate and run example parsers**
-> Choice: For `bloom serve` examples, use the unmodified upstream Tree-sitter generator and runtime. Bloom lowers each kind independently. A shared cover scanner locates paragraphs without consulting candidate grammars. Bloom tries each eligible grammar on the same extent and requires exactly one complete reading, including recursively selected children. Tree-sitter owns parser generation, parsing and error recovery.
+> **`D-flora-parsing`**: **Let each flora parse its own declarations**
+> Choice: Bloom fixes paragraph boundaries, tries eligible Wasm kinds on the same immutable source and selects a unique complete result. Each kind may decline, recover a partial declaration, or supply a complete declaration. The host wraps the result, preserving its syntax, properties, diagnostics and buds.
 > Requirements: `R-workspace-inspection`; `R-flora-vocabulary`
-> Rationale: A flora author needs to see how upstream Tree-sitter interprets the grammar. An internal fork could silently change which examples parse or how errors recover.
+> Rationale: A flora can retain native parser state. Fixed boundaries allow independent parsers to compete without composing their grammars or transferring internal trees.
 > Alternatives:
-> - Maintaining a private generator or runtime would give Bloom control over parsing semantics at the cost of keeping a second implementation in sync.
-> Reconsider when: A required grammar feature cannot be lowered to upstream Tree-sitter.
+> - The earlier host compiled every documented grammar with Tree-sitter. That required a common parsing technology and a second representation of every parse at the component boundary.
+> Reconsider when: A new source format requires cooperation between parsers to determine a declaration’s extent.
 
 > **`D-flora-grammar-format`**: **Exchange kind grammars as Bloom-defined JSON**
-> Choice: Use Tree-sitter’s `grammar.json` as the base syntax and reserve the `paragraphs[` prefix in symbol references for Bloom declaration lists selecting a single context. Bloom lowers these references to cover tokens. Flora create host grammar resources from JSON. A build helper can evaluate a trusted Tree-sitter JavaScript grammar before packaging the component. The author-facing grammar vocabulary also supports singular declaration embedding and Markdown units; their exact JSON encoding remains to be finalized without changing these semantics.
+> Choice: A kind may supply Tree-sitter `grammar.json` for documentation. The reserved symbol `paragraphs[#core.code]` describes a list using a named context. The component chooses its own parser and explicitly delegates embedded source to Bloom. A build helper can evaluate trusted JavaScript grammars before packaging.
 > Requirements: `R-flora-vocabulary`; `R-cross-flora-contexts`
 > Rationale: A flora author can express a context at its use site. The component can transmit a single grammar value before it knows which other flora will supply matching items.
 > Alternatives:

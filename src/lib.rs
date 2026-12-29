@@ -2,6 +2,7 @@ mod catalog;
 mod example;
 mod guest;
 mod inspection;
+mod paragraphs;
 mod project;
 
 use anyhow::{Context, Result, bail};
@@ -74,7 +75,7 @@ impl Invocation {
                 let output = project.inspect()?;
                 serde_json::to_writer_pretty(&mut *stdout, &output)?;
                 writeln!(stdout)?;
-                return Ok(if output.diagnostics.is_empty() {
+                return Ok(if output.valid() {
                     ExitCode::SUCCESS
                 } else {
                     ExitCode::FAILURE
@@ -177,7 +178,7 @@ fn print_parse(
         example::inspect(catalog, runtime, request).map_err(|(_, msg)| anyhow::Error::msg(msg))?;
     serde_json::to_writer_pretty(&mut *stdout, &result)?;
     writeln!(stdout)?;
-    Ok(if result.valid && result.construction_error.is_none() {
+    Ok(if result.valid {
         ExitCode::SUCCESS
     } else {
         ExitCode::FAILURE

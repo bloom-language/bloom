@@ -37,6 +37,7 @@ function expression(node, kind) {
 }
 
 function grammar(id, value) {
+  if (!value) return '<section class="grammar"><div class="bar"><h2>Grammar</h2> No grammar supplied</div></section>';
   const rules = Object.entries(value.rules).map(([name, node]) =>
     `<div class="rule" id="rule-${escape(name)}"><strong>${escape(name)}</strong>
       <span> ::= </span><code>${expression(node, id)}</code></div>`).join("");
@@ -50,6 +51,7 @@ function list(title, type, ids) {
 }
 
 function roots(selectedKind) {
+  const kindLink = id => id === "error" ? "Error" : link("kind", id);
   const { declarations, roots, diagnostics } = workspace;
   main.innerHTML = `<div class="eyebrow">Workspace</div><h1>Declarations</h1>
     <div class="filters">
@@ -77,7 +79,7 @@ function roots(selectedKind) {
       if (select.value && select.value !== kind) return "";
       if (!(root.file + " " + (name ?? "")).toLowerCase().includes(input.value.toLowerCase())) return "";
       return `<div>${link("declaration", index, name ?? "Anonymous")}
-        ${link("kind",kind)}<small>${escape(root.file)}:${root.line}</small></div>`;
+        ${kindLink(kind)}<small>${escape(root.file)}:${root.line}</small></div>`;
     }).join("") || "<p>No matching declarations.</p>";
   }
   input.oninput = flora.onchange = file.onchange = select.onchange = filter;
@@ -104,7 +106,7 @@ function render() {
     const root = workspace.roots[key];
     const items = workspace.declarations.slice(root.first, root.first + root.count);
     const { kind, name } = items[0];
-    main.innerHTML = heading(link("workspace","","Declarations") + " / " + link("kind",kind), name ?? "Anonymous");
+    main.innerHTML = heading(link("workspace","","Declarations") + " / " + (kind === "error" ? "Error" : link("kind",kind)), name ?? "Anonymous");
     main.append(example(kind, {...root, items, text:workspace.files[root.file]}));
   } else if (!type || type === "flora" && (!key || flora.includes(key))) {
     const owners = key ? [key] : flora;
@@ -126,7 +128,7 @@ function render() {
     buttons.forEach((button,index) => button.onclick = () => {
       buttons.forEach(b => b.setAttribute("aria-pressed", b === button));
       main.querySelector(".rules").hidden = index === 1;
-      main.querySelector("pre").hidden = index === 0;
+      main.querySelector(".grammar pre").hidden = index === 0;
     });
     if (rule) {
       const selected = document.getElementById("rule-"+rule);

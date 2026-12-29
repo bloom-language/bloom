@@ -8,44 +8,10 @@ wit_bindgen::generate!({
 pub use exports::bloom::flora::kinds_and_contexts::*;
 
 pub use bloom::flora::construction::{
-    BloomContext, ContextId, Declaration, Directory, FreshId, Grammar, LinkOption, Ordering,
-    ParseOrigin, ParseSpan, ParseTree, VocabularyKind,
+    BloomContext, ContextId, Declaration, Diagnostic, Directory, FreshId, Ordering, PropertyValue,
+    Severity, Source, Span, SyntaxElement, TokenHighlight, VocabularyKind,
 };
-pub use bloom_tree::{Node, Tree};
-
-pub struct Snapshot {
-    pub tree: Tree,
-    pub parent: Option<FreshId>,
-    pub handle: ParseTree,
-    pub context: Option<ContextId>,
-    pub options: Vec<LinkOption>,
-}
-
-impl std::ops::Deref for Snapshot {
-    type Target = Tree;
-    fn deref(&self) -> &Tree {
-        &self.tree
-    }
-}
-
-impl LinkOption {
-    pub fn new(key: &str, value: &str) -> Self {
-        use bloom::flora::construction::{OptionName, OptionValue};
-        Self {
-            key: OptionName { text: key.into() },
-            value: OptionValue { text: value.into() },
-        }
-    }
-}
-
-impl ParseTree {
-    pub fn decode(&self) -> Result<Tree, String> {
-        serde_json::from_str(&self.json()).map_err(|e| e.to_string())
-    }
-    pub fn embedded_node(&self, node: &Node) -> Result<ParseTree, String> {
-        self.subtree_from_json(&serde_json::to_string(node).map_err(|e| e.to_string())?)
-    }
-}
+pub use serde_json::{Value, json};
 
 impl PartialEq for FreshId {
     fn eq(&self, other: &Self) -> bool {
@@ -69,35 +35,7 @@ impl VocabularyKind {
     }
 }
 
-impl BloomContext {
-    pub fn instantiate_embedded(
-        &self,
-        parent: &FreshId,
-        tree: &ParseTree,
-        root: &Node,
-        options: &[LinkOption],
-    ) -> Result<Declaration, String> {
-        let (flora, name) = root
-            .context
-            .as_deref()
-            .and_then(|id| id.split_once('.'))
-            .ok_or("Missing context")?;
-        let context = ContextId {
-            flora: flora.into(),
-            name: name.into(),
-        };
-        self.instantiate_child(
-            &VocabularyKind::qualified(root.target.as_deref().ok_or("Missing target")?)?,
-            tree,
-            parent,
-            None,
-            Some(&context),
-            options,
-        )
-    }
-}
-
-type BuildBuds = dyn Fn(&BloomContext, &FreshId) -> Result<Vec<Declaration>, String>;
+type BuildBuds = dyn Fn(&BloomContext) -> Result<Vec<Declaration>, String>;
 
 /// The first enumeration (including a failure) is memoized per instance.
 #[derive(Default)]
@@ -114,23 +52,95 @@ impl From<Vec<Declaration>> for Buds {
     }
 }
 impl Buds {
-    pub fn lazy(
-        f: impl Fn(&BloomContext, &FreshId) -> Result<Vec<Declaration>, String> + 'static,
-    ) -> Self {
+    pub fn lazy(f: impl Fn(&BloomContext) -> Result<Vec<Declaration>, String> + 'static) -> Self {
         Self {
             build: Some(Box::new(f)),
             ..Self::default()
         }
     }
 }
+/// Use JSON for plain subtrees and handles wherever a declaration occurs.
+pub enum Property {
+    Data(Value),
+    Declaration(Declaration),
+    List(Vec<Property>),
+    Object(Vec<(String, Property)>),
+}
+impl Property {
+    fn build(&self) -> Result<PropertyValue, String> {
+        match self {
+            Self::Data(value) => PropertyValue::from_json(&value.to_string()),
+            Self::Declaration(d) => Ok(PropertyValue::from_declaration(d)),
+            Self::List(items) => Ok(PropertyValue::sequence(
+                items.iter().map(Self::build).collect::<Result<_, _>>()?,
+            )),
+            Self::Object(fields) => PropertyValue::object(build_fields(fields)?),
+        }
+    }
+}
+fn build_fields(fields: &[(String, Property)]) -> Result<Vec<(String, PropertyValue)>, String> {
+    fields
+        .iter()
+        .map(|(key, value)| Ok((key.clone(), value.build()?)))
+        .collect()
+}
+
 pub struct Instance {
     pub identity: FreshId,
     pub name: Option<String>,
     pub contents: String,
     pub children: Buds,
+    pub syntax: Vec<SyntaxElement>,
+    pub diagnostics: Vec<Diagnostic>,
+    pub properties: Value,
+    pub extra_properties: Vec<(String, Property)>,
+    pub partial: bool,
+}
+
+impl Instance {
+    pub fn new(identity: FreshId, contents: String) -> Self {
+        Self {
+            identity,
+            contents,
+            name: None,
+            children: Buds::default(),
+            syntax: vec![],
+            diagnostics: vec![],
+            properties: json!({}),
+            extra_properties: vec![],
+            partial: false,
+        }
+    }
 }
 
 impl GuestFloraDeclaration for Instance {
+    fn partial_parse(&self) -> bool {
+        self.partial
+    }
+    fn diagnostics(&self) -> Vec<Diagnostic> {
+        self.diagnostics.clone()
+    }
+    fn properties(&self) -> Result<Vec<(String, PropertyValue)>, String> {
+        let mut fields = vec![];
+        for (key, value) in self
+            .properties
+            .as_object()
+            .ok_or("Expected property object")?
+        {
+            fields.push((key.clone(), PropertyValue::from_json(&value.to_string())?));
+        }
+        fields.extend(build_fields(&self.extra_properties)?);
+        Ok(fields)
+    }
+    fn syntax(&self) -> Vec<SyntaxElement> {
+        self.syntax
+            .iter()
+            .map(|s| match s {
+                SyntaxElement::Token(t) => SyntaxElement::Token(t.clone()),
+                SyntaxElement::Embedded(d) => SyntaxElement::Embedded(d.clone()),
+            })
+            .collect()
+    }
     fn identity(&self) -> FreshId {
         self.identity.clone()
     }
@@ -145,7 +155,7 @@ impl GuestFloraDeclaration for Instance {
             .children
             .cached
             .get_or_init(|| match &self.children.build {
-                Some(build) => build(bloom, &self.identity),
+                Some(build) => build(bloom),
                 None => Ok(vec![]),
             });
         buds.as_ref()
@@ -154,7 +164,9 @@ impl GuestFloraDeclaration for Instance {
     }
 }
 
-pub type Constructor = fn(&BloomContext, &Directory, &Snapshot) -> Result<Instance, String>;
+mod parser;
+pub use parser::Parser;
+pub type Read = fn(&mut Parser<'_>) -> Result<(), String>;
 
 pub struct Vocabulary {
     pub name: &'static str,
@@ -166,8 +178,8 @@ pub struct Vocabulary {
 pub struct Definition {
     pub name: &'static str,
     pub supports: &'static [(&'static str, &'static str)],
-    pub construct: Constructor,
-    pub grammar: &'static str,
+    pub parse: Read,
+    pub grammar: Option<&'static str>,
 }
 
 impl GuestFlora for Vocabulary {
@@ -195,26 +207,16 @@ impl GuestKind for Definition {
             })
             .collect()
     }
-    fn instantiate(
+    fn parse_declaration(
         &self,
         bloom: &BloomContext,
-        ids: &Directory,
-        parent: Option<FreshId>,
-        context: Option<ContextId>,
-        options: Vec<LinkOption>,
-        input: &ParseTree,
-    ) -> Result<FloraDeclaration, String> {
-        let input = Snapshot {
-            tree: input.decode()?,
-            handle: input.clone(),
-            parent,
-            context,
-            options,
-        };
-        (self.construct)(bloom, ids, &input).map(FloraDeclaration::new)
+        identity: FreshId,
+        input: &Source,
+    ) -> Option<FloraDeclaration> {
+        Parser::run(bloom, identity, input, self.parse).map(FloraDeclaration::new)
     }
-    fn grammar(&self, bloom: &BloomContext) -> Result<Grammar, String> {
-        bloom.create_grammar_from_json(self.grammar)
+    fn grammar(&self) -> Option<String> {
+        self.grammar.map(String::from)
     }
 }
 

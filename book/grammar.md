@@ -1,6 +1,6 @@
 # Describing grammars
 
-Core's grammar vocabulary describes the syntax of Bloom declarations. It uses EBNF-esque expressions with Bloom-specific constructs for embedded declarations, declaration lists, and Markdown. Terminal and nonterminal declarations are buds of a grammar declaration. Tree-sitter grammar JSON is the component interchange representation; authors work with grammar declarations or the Rust SDK's grammar builders.
+Core's grammar vocabulary describes the syntax of Bloom declarations. It uses EBNF-esque expressions with Bloom-specific constructs for embedded declarations, declaration lists, and Markdown. Terminal and nonterminal declarations are buds of a grammar declaration. Tree-sitter grammar JSON is the optional documentation format. Authors work with grammar declarations or the Rust SDK's grammar builders.
 
 > **`A-grammar-composition`**: **Grammar declarations preserve ordinary rules and Bloom embedding semantics**
 > Property: A grammar has an entry expression and optional named rules introduced by `where`. Sequence, alternatives, grouping, and repetition compose ordinary syntax. `:declaration(target)` embeds exactly one declaration; `:declarations(target)` embeds a Bloom declaration list. The target is a kind's implicit context or an explicit context. Embedded parses retain their selected kind until their owner instantiates them with context values. Ordinary repetition does not acquire declaration-list paragraph or extension-point behavior.

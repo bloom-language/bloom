@@ -57,7 +57,9 @@ fn rust_is_unavailable_by_default() -> Result<()> {
         .file("example.bloom", "fn load() {}")
         .run(["inspect"])?
         .expect_failure()
-        .expect_declarations(expect![""])
+        .expect_declarations(expect![[r#"
+            error
+        "#]])
         .json()?;
     assert_eq!(
         output["diagnostics"][0]["message"],
@@ -121,11 +123,12 @@ fn discovery_selectors_are_local_and_cannot_enable_flora() -> Result<()> {
         .run(["inspect"])?
         .expect_failure()
         .expect_declarations(expect![[r#"
-        mermaid.flowchart
-            | start --> finish
-        demo.chart
-            | flowchart { start --> finish }
-    "#]])
+            mermaid.flowchart
+                | start --> finish
+            demo.chart
+                | flowchart { start --> finish }
+            error
+        "#]])
         .json()?;
     assert_eq!(
         result["diagnostics"][0]["candidates"],
@@ -288,7 +291,11 @@ fn invalid_selectors_are_diagnosed_at_the_directive() -> Result<()> {
         )
         .run(["inspect"])?
         .expect_failure()
-        .expect_declarations(expect![""])
+        .expect_declarations(expect![[r#"
+            error
+            error
+            error
+        "#]])
         .json()?;
     let issues = result["diagnostics"].as_array().unwrap();
     assert_eq!(issues.len(), 3);
@@ -366,13 +373,20 @@ fn malformed_source_cannot_disappear_during_recovery() -> Result<()> {
         .expect_failure()
         .json()?;
     let issues = output["diagnostics"].as_array().unwrap();
+    assert_eq!(issues[0]["message"], "Expected }");
+    assert_eq!(issues[1]["message"], "Unclosed intent");
     let locations: Vec<_> = issues
         .iter()
         .map(|d| json!([d["file"], d["line"]]))
         .collect();
     assert_eq!(
         json!(locations),
-        json!([["a.bloom", 1], ["b.bloom", 1], ["c.bloom", 5]])
+        json!([
+            ["a.bloom", 2],
+            ["a.bloom", 2],
+            ["b.bloom", 1],
+            ["c.bloom", 5]
+        ])
     );
     Ok(())
 }
@@ -418,8 +432,11 @@ fn requirement_intents_are_distinct_paragraphs() -> Result<()> {
                 | An unmatched } in prose is fine.
         "#]])
         .json()?;
-    let nodes = output["roots"][0]["parse"]["nodes"].as_array().unwrap();
-    let intents: Vec<_> = nodes.iter().filter(|n| n["kind"] == "intent").collect();
+    let nodes = output["roots"][0]["parse"]["records"].as_array().unwrap();
+    let intents: Vec<_> = nodes
+        .iter()
+        .filter(|n| n["kind"] == "core.intent")
+        .collect();
     assert_eq!(intents.len(), 2);
     assert!(
         intents
@@ -443,7 +460,15 @@ fn requirement_body_must_be_braced_and_use_paragraph_boundaries() -> Result<()> 
         .file("empty.bloom", "req empty {\n}")
         .run(["inspect"])?
         .expect_failure()
-        .expect_declarations(expect![""])
+        .expect_declarations(expect![[r#"
+            core.spec-requirement adjacent
+                | One.
+            core.spec-requirement empty
+            core.spec-requirement inline
+                | req inline { ''Same line.'' }
+            core.spec-requirement legacy
+                | req legacy ''Missing braces.''
+        "#]])
         .json()?;
     let files: Vec<_> = output["diagnostics"]
         .as_array()

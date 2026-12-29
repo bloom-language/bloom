@@ -1,4 +1,5 @@
 const samples = {
+  "core.intent": "''Load the configuration.''",
   "demo.chart": "flowchart { start --> finish }",
   "demo.functions": "functions load, save, reset",
   "core.spec-requirement": "req config {\n    ''Store the configuration.''\n}",
@@ -21,12 +22,14 @@ export function example(kind, snapshot) {
     <div class="result">
       <div class="bar">
         <div class="switch" aria-label="Example view">
-          <button aria-pressed="true">Parse tree</button>
-          <button aria-pressed="false">Declarations</button>
+          <button aria-pressed="true">Properties</button>
+          <button aria-pressed="false">Buds</button>
+          <button aria-pressed="false">Syntax</button>
         </div>
         <output aria-live="polite"></output>
       </div>
-      <div class="tree"></div>
+      <div class="properties"></div>
+      <div class="tree" hidden></div>
       <div class="declarations" hidden></div>
     </div>`;
   const source = panel.querySelector("textarea");
@@ -34,30 +37,49 @@ export function example(kind, snapshot) {
   const tree = panel.querySelector(".tree");
   const declarations = panel.querySelector(".declarations");
   const tabs = panel.querySelectorAll(".switch button");
-  function showDeclarations(active) {
-    tabs.forEach((button, index) => button.setAttribute("aria-pressed", active === (index === 1)));
-    tree.hidden = active;
-    declarations.hidden = !active;
+  const properties = panel.querySelector(".properties");
+  const views = [properties, declarations, tree];
+  function select(index) {
+    tabs.forEach((tab, i) => {
+      tab.setAttribute("aria-pressed", i === index);
+      views[i].hidden = i !== index;
+    });
   }
-  tabs[0].onclick = () => showDeclarations(false);
-  tabs[1].onclick = () => showDeclarations(true);
+  tabs.forEach((button, index) => button.onclick = () => select(index));
+  function render(parse, text, base = 0, items = parse.declarations, revealLine) {
+    status.className = parse.valid ? "valid" : "invalid";
+    status.textContent = parse.valid ? "Parsed" :
+      parse.diagnostics.some(d => d.candidates.length) ? "Alternatives" : "Errors";
+    const records = new Map(parse.records.map(d => [d.identity, d]));
+    const targets = showTree(tree, source, records, items[0], text, base, revealLine);
+    const history = [];
+    function inspect(item) {
+      showProperties(properties, item, records, targets, child => {
+        history.push(item);
+        inspect(child);
+        select(0);
+      }, history.length ? () => inspect(history.pop()) : null, () => select(2));
+    }
+    inspect(items[0]);
+    showBuds(declarations, items, child => {
+      history.splice(0, history.length, items[0]);
+      inspect(child);
+      select(0);
+    });
+    tabs[0].onclick = () => {
+      history.length = 0;
+      inspect(items[0]);
+      select(0);
+    };
+  }
   if (snapshot) {
     const { file, text, start, line, parse, items } = snapshot;
     panel.querySelector("label").textContent = file + ":" + line;
     panel.querySelector(".editor button").remove();
     source.readOnly = true;
     source.value = text;
-    const revealLine = numberedSource(source, line);
-    showTree(tree, source, parse.nodes, [], text, start, revealLine);
-    showHierarchy(declarations, items, index => {
-      showDeclarations(false);
-      tree.children[index].click();
-      tree.children[index].scrollIntoView({block:"nearest"});
-    });
-    // The panel has no layout until Meta attaches it to the document.
-    requestAnimationFrame(() => {
-      if (panel.isConnected) tree.firstChild?.click();
-    });
+    render(parse, text, start, items, numberedSource(source, line));
+    requestAnimationFrame(() => { if (panel.isConnected) tree.firstChild?.click(); });
     return panel;
   }
   const sample = samples[kind] ?? "";
@@ -69,8 +91,11 @@ export function example(kind, snapshot) {
     pending?.abort();
     const text = source.value;
     drafts.set(kind, text);
+    source.parentElement.querySelector(".paint")?.remove();
     tree.replaceChildren();
     declarations.replaceChildren();
+    properties.replaceChildren();
+    tabs[0].onclick = () => select(0);
     status.className = "";
     status.textContent = text ? "Parsing…" : "Waiting for input";
     if (!text) return;
@@ -86,32 +111,12 @@ export function example(kind, snapshot) {
         if (!response.ok) throw new Error(await response.text());
         const result = await response.json();
         if (controller.signal.aborted) return;
-        status.className = result.valid ? "valid" : "invalid";
-        status.textContent = result.valid ? "Parsed" : "Syntax error";
-        showTree(tree, source, result.nodes, result.diagnostics);
-        if (result.diagnostics.length) {
-          status.textContent = result.diagnostics.some(d => d.candidates.length) ? "Ambiguous" : "No match";
-        }
-        if (result.construction_error) {
-          status.className = "invalid";
-          status.textContent = "Build failed";
-          declarations.textContent = result.construction_error;
-        } else if (!result.valid) {
-          declarations.textContent = result.diagnostics.map(d => d.message).join("\n") ||
-            "Fix the syntax errors in the parse tree to construct declarations.";
-        } else {
-          showHierarchy(declarations, result.declarations, index => {
-            showDeclarations(false);
-            const row = tree.children[index];
-            row.click();
-            row.scrollIntoView({block:"nearest"});
-          });
-        }
+        render(result, text);
       } catch (error) {
         if (controller.signal.aborted) return;
         status.textContent = "Unavailable";
         status.className = "invalid";
-        tree.textContent = declarations.textContent = error.message;
+        for (const view of views) view.textContent = error.message;
       }
     }, 200);
   }
@@ -150,8 +155,8 @@ function numberedSource(source, line) {
   };
 }
 
-function showTree(tree, source, nodes, diagnostics = [], text = source.value, base = 0, revealLine) {
-  // Tree-sitter uses UTF-8 bytes. Textarea selections count UTF-16 code units.
+function showTree(tree, source, records, root, text, base, revealLine) {
+  // Bloom uses UTF-8 bytes. Textarea selections count UTF-16 code units.
   const offsets = [0];
   let bytes = 0, units = 0;
   let previous;
@@ -163,98 +168,181 @@ function showTree(tree, source, nodes, diagnostics = [], text = source.value, ba
     previous = char;
     offsets[bytes] = units;
   }
-  const fragment = document.createDocumentFragment();
-  for (const node of nodes) {
-    const row = document.createElement("button");
-    row.className = node.error || node.missing ? "problem" : node.named ? "named" : "token";
-    row.style.paddingLeft = (8 + 14 * node.depth) + "px";
-    const from = offsets[base + node.start], to = offsets[base + node.end];
-    const label = node.named ? node.kind : JSON.stringify(node.kind);
-    row.textContent = (node.missing ? "Missing " : "") + (node.field ? node.field + ": " : "") + label;
-    const diagnostic = node.context && diagnostics.find(d => d.start === node.start && d.end === node.end);
-    if (diagnostic) {
-      row.className = "problem diagnostic";
-      row.textContent = diagnostic.message;
-    } else if (node.target) {
-      row.textContent += " → " + node.target;
-    }
+  const targets = new Map();
+  const colors = [];
+  function row(label, depth, start, end, classes) {
+    const button = document.createElement("button");
+    button.className = classes;
+    button.style.paddingLeft = (8 + 14 * depth) + "px";
+    button.textContent = label;
     const span = document.createElement("small");
-    span.textContent = node.start + "–" + node.end;
+    span.textContent = start + "–" + end;
     span.title = "UTF-8 byte range, end exclusive";
-    row.append(span);
-    row.title = source.value.slice(from, Math.min(from + 100, to));
-    row.onclick = () => {
+    button.append(span);
+    const from = offsets[base + start], to = offsets[base + end];
+    button.title = source.value.slice(from, Math.min(from + 100, to));
+    button.onclick = () => {
       tree.querySelector(".active")?.classList.remove("active");
-      row.classList.add("active");
+      button.classList.add("active");
       source.focus({preventScroll:true});
       source.setSelectionRange(from, to);
       revealLine?.(from);
     };
-    fragment.append(row);
+    tree.append(button);
+    return button;
   }
-  tree.append(fragment);
-  const error = tree.querySelector(".problem");
-  tree.scrollTop = error ? error.offsetTop - 48 : 0;
+  function visit(item, start, depth, alternative) {
+    const end = start + item.end - item.start;
+    const label = (alternative ? "Alternative · " : "") + item.kind + " #" + item.identity +
+      (item.partial ? " · partial" : "");
+    const button = row(label, depth, start, end, "named");
+    targets.set(item.identity, button);
+    for (const d of item.diagnostics) {
+      row(d.message, depth+1, start+d.start, start+d.end, "problem diagnostic");
+    }
+    for (const s of item.syntax) {
+      if (s.embedded) visit(records.get(s.embedded), start+s.start, depth+1, alternative);
+      else {
+        row(s.capture, depth+1, start+s.start, start+s.end, "token");
+        if (!alternative) colors.push([offsets[base+start+s.start], offsets[base+start+s.end], s.capture]);
+      }
+    }
+    for (const id of item.alternatives) visit(records.get(id), start, depth+1, true);
+  }
+  visit(root, 0, 0, false);
+  paint(source, colors);
+  return targets;
 }
 
-function showHierarchy(container, items, reveal) {
-  const rows = document.createElement("div");
-  const detail = document.createElement("div");
-  const depths = new Map();
-  container.append(rows, detail);
-  for (const item of items) {
-    const row = document.createElement("button");
-    const depth = item.parent === null ? 0 : depths.get(item.parent) + 1;
-    depths.set(item.identity, depth);
-    row.style.paddingLeft = (8 + 14 * depth) + "px";
-    row.textContent = (depth ? "↳ " : "") + item.kind + (item.name ? " " + item.name : "") + "  #" + item.identity;
-    if (item.generated) row.textContent += " · Generated";
-    rows.append(row);
-    row.onclick = () => {
-      rows.querySelector(".active")?.classList.remove("active");
-      row.classList.add("active");
-      detail.innerHTML = `<dl></dl><button class="reveal">Show in parse tree →</button>
-        <h3>Contents</h3><code></code>`;
-      const fields = detail.querySelector("dl");
-      for (const [label, value] of [
-        ["Origin", item.generated ? "Generated" : "Authored"],
-        ...(item.component ? [["Address", item.component]] : []),
-        ...item.options.map(([key, value]) => ["#" + key, value]),
-        ["Identity", "#" + item.identity],
-        ["Name", item.name ?? "Anonymous"],
-        ["Kind", item.kind],
-        ["Parent", item.parent === null ? "Root" : "#" + item.parent],
-        ["Context", item.context ? "#" + item.context : "None"],
-        ["Buds", item.buds.map(id => "#" + id).join(", ") || "None"],
-      ]) {
-        const term = document.createElement("dt");
-        term.textContent = label;
-        const description = document.createElement("dd");
-        if (label === "Kind" || (label === "Context" && item.context)) {
-          const link = document.createElement("a");
-          link.href = "#/" + label.toLowerCase() + "/" + encodeURIComponent(label === "Kind" ? item.kind : item.context);
-          link.textContent = value;
-          description.append(link);
-        } else {
-          description.textContent = value;
-        }
-        fields.append(term, description);
-      }
-      detail.querySelector("code").textContent = item.contents;
-      const button = detail.querySelector(".reveal");
-      if (item.generated) {
-        const generated = document.createElement("details");
-        generated.innerHTML = `<summary>Generated source and parse tree</summary>
-          <textarea readonly aria-label="Generated source" spellcheck="false"></textarea>
-          <div class="tree"></div>`;
-        button.replaceWith(generated);
-        const source = generated.querySelector("textarea");
-        source.value = item.generated.source;
-        showTree(generated.querySelector(".tree"), source, item.generated.nodes);
-      } else {
-        button.onclick = () => reveal(item.node);
-      }
-    };
+// Keep the native textarea for selection, editing and accessibility.
+function paint(source, colors) {
+  if (!source.parentElement.matches(".source-layer")) {
+    const layer = document.createElement("div");
+    layer.className = "source-layer";
+    source.replaceWith(layer);
+    layer.append(source);
   }
-  rows.firstChild?.click();
+  const pre = document.createElement("pre");
+  pre.className = "paint";
+  pre.setAttribute("aria-hidden", "true");
+  let cursor = 0;
+  for (const [from,to,capture] of colors) {
+    pre.append(source.value.slice(cursor,from));
+    const token = document.createElement("span");
+    token.dataset.capture = capture;
+    token.textContent = source.value.slice(from,to);
+    pre.append(token);
+    cursor = to;
+  }
+  pre.append(source.value.slice(cursor) + "\n");
+  source.before(pre);
+  source.onscroll = () => {
+    pre.scrollLeft = source.scrollLeft;
+    pre.scrollTop = source.scrollTop;
+  };
+  source.onscroll();
+}
+
+function node(tag, text, className) {
+  const element = document.createElement(tag);
+  if (text !== undefined) element.textContent = text;
+  if (className) element.className = className;
+  return element;
+}
+
+function reference(item, open) {
+  const button = node("button", item.kind + (item.name ? " " + item.name : ""), "reference");
+  button.append(node("small", " #" + item.identity + (item.generated ? " · Generated" : "")));
+  button.onclick = () => open(item);
+  return button;
+}
+
+function showBuds(container, items, open) {
+  const depths = new Map([[items[0].identity, -1]]);
+  for (const item of items.slice(1)) {
+    const depth = depths.get(item.parent) + 1;
+    depths.set(item.identity, depth);
+    const row = reference(item, open);
+    row.style.paddingLeft = (8 + 14 * depth) + "px";
+    if (depth) row.prepend("↳ ");
+    container.append(row);
+  }
+  if (items.length === 1) container.append(node("p", "No logical buds.", "empty"));
+}
+
+function showProperties(panel, item, records, targets, open, back, showSyntax) {
+  panel.replaceChildren();
+  panel.scrollTop = 0;
+  if (back) {
+    const button = node("button", "← Back", "reveal");
+    button.onclick = back;
+    panel.append(button);
+  }
+  const header = node("div", undefined, "property-title");
+  const title = item.kind.split(/[.-]/).join(" ");
+  const kind = node(item.kind === "error" ? "strong" : "a", title[0].toUpperCase() + title.slice(1));
+  if (item.kind !== "error") kind.href = "#/kind/" + encodeURIComponent(item.kind);
+  header.append(kind);
+  if (item.name) header.append(node("code", item.name));
+  panel.append(header);
+  for (const d of item.diagnostics) panel.append(node("p", d.message, d.level));
+  function render(value) {
+    if (value === null) return node("span", "None", "empty");
+    if (typeof value !== "object") return node("span", String(value), "scalar");
+    if (Object.hasOwn(value, "$declaration")) return reference(records.get(value.$declaration), open);
+    if (Array.isArray(value)) {
+      if (!value.length) return node("span", "None", "empty");
+      const list = node("ol");
+      for (const child of value) {
+        const li = node("li");
+        li.append(render(child));
+        list.append(li);
+      }
+      return list;
+    }
+    const fields = node("dl");
+    for (const [key, child] of Object.entries(value)) {
+      const label = key.replaceAll("_", " ");
+      const entry = node("dd");
+      entry.append(render(child));
+      fields.append(node("dt", label.charAt(0).toUpperCase()+label.slice(1)), entry);
+    }
+    return fields;
+  }
+  panel.append(render(item.properties));
+  if (targets.has(item.identity)) {
+    const button = node("button", "Show in syntax →", "reveal");
+    button.onclick = () => {
+      showSyntax();
+      const target = targets.get(item.identity);
+      target.click();
+      target.scrollIntoView({block:"nearest"});
+    };
+    panel.append(button);
+  }
+  if (item.generated) {
+    const generated = node("details");
+    generated.innerHTML = `<summary>Generated source and syntax</summary>
+      <textarea readonly aria-label="Generated source" spellcheck="false"></textarea>
+      <div class="tree"></div>`;
+    panel.append(generated);
+    const source = generated.querySelector("textarea");
+    source.value = item.generated.source;
+    showTree(generated.querySelector(".tree"), source, records, item, item.generated.source, 0);
+  }
+  const details = node("details");
+  details.append(node("summary", "Declaration details"));
+  const metadata = render({
+    identity: "#" + item.identity, parent: item.parent === null ? "Root" : "#" + item.parent,
+    origin: item.generated ? "Generated" : "Authored",
+  });
+  if (item.context) {
+    const link = node("a", "#" + item.context);
+    link.href = "#/context/" + encodeURIComponent(item.context);
+    const field = node("dd");
+    field.append(link);
+    metadata.append(node("dt", "Context"), field);
+  }
+  details.append(metadata, node("strong", "Contents"), node("pre", item.contents, "contents"));
+  panel.append(details);
 }

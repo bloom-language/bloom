@@ -3,17 +3,17 @@ use anyhow::{Context, Result};
 use std::{collections::BTreeMap, path::PathBuf, sync::Arc};
 use wasmtime::component::HasSelf;
 mod construction;
-pub use construction::{DeclarationInfo, construct, construct_at, renumber};
+mod properties;
+pub use construction::{View, analyze};
 use wasmtime::{
     Engine, Store,
     component::{Component, Linker, ResourceTable},
 };
 use wasmtime_wasi::{WasiCtx, WasiCtxView, WasiView};
 
-wasmtime::component::bindgen!({ path: "wit", world: "discovery", with: {
-    "bloom:flora/construction.parse-tree": construction::View,
-    "bloom:flora/construction.grammar": construction::Syntax,
-    "bloom:flora/construction.absolute-parse-location": construction::Location,
+wasmtime::component::bindgen!({ path: "wit", world: "discovery", imports: { default: trappable }, with: {
+    "bloom:flora/construction.source": construction::View,
+    "bloom:flora/construction.property-value": properties::Property,
 } });
 
 struct State {
@@ -117,16 +117,12 @@ fn load(
             .into_iter()
             .map(|id| format!("{}.{}", id.flora, id.name))
             .collect();
-        let resource = kind
-            .call_grammar(
-                &mut store,
-                handle,
-                wasmtime::component::Resource::new_borrow(0),
-            )?
-            .map_err(anyhow::Error::msg)?;
-        let raw = store.data_mut().table.delete(resource)?.json;
-        let grammar = serde_json::from_str(&raw)
-            .with_context(|| format!("Invalid grammar JSON for {owner}.{name}"))?;
+        let grammar = kind
+            .call_grammar(&mut store, handle)?
+            .map(|raw| serde_json::from_str(&raw))
+            .transpose()
+            .with_context(|| format!("Invalid grammar JSON for {owner}.{name}"))?
+            .unwrap_or_default();
         handle.resource_drop(&mut store)?;
         catalog.add_kind(
             &owner,

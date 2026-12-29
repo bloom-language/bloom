@@ -8,61 +8,47 @@ export_flora!(Vocabulary {
         Definition {
             name: "functions",
             supports: &[("core", "top-level")],
-            construct: functions,
-            grammar: include_str!(concat!(env!("OUT_DIR"), "/functions.json"))
+            parse: functions,
+            grammar: Some(include_str!(concat!(env!("OUT_DIR"), "/functions.json")))
         },
         Definition {
             name: "chart",
             supports: &[("core", "code"), ("core", "top-level")],
-            construct: chart,
-            grammar: include_str!("chart.json")
+            parse: chart,
+            grammar: Some(include_str!("chart.json"))
         },
     ]
 });
-
-fn chart(_: &BloomContext, ids: &Directory, input: &Snapshot) -> Result<Instance, String> {
-    Ok(Instance {
-        identity: ids.fresh(None)?,
-        name: None,
-        contents: input.source.clone(),
-        children: Buds::default(),
-    })
+fn chart(p: &mut Parser<'_>) -> Result<(), String> {
+    p.require("flowchart", "keyword")?;
+    p.punct("{")?;
+    p.require("start", "variable")?;
+    p.require("-->", "operator")?;
+    p.require("finish", "variable")?;
+    p.punct("}")
 }
 
-fn functions(_: &BloomContext, ids: &Directory, input: &Snapshot) -> Result<Instance, String> {
-    let names: Vec<_> = input
-        .nodes
-        .iter()
-        .filter(|n| n.kind == "identifier")
-        .map(|n| input.text(n).to_owned())
-        .collect();
-    let charts = input.nodes.iter().any(|n| n.kind == "with charts");
-    let children = Buds::lazy(move |bloom, parent| {
+fn functions(p: &mut Parser<'_>) -> Result<(), String> {
+    p.require("functions", "keyword")?;
+    let mut names = vec![p.ident("function")?];
+    while p.eat(",", "punctuation.delimiter") {
+        names.push(p.ident("function")?);
+    }
+    let charts = p.eat("with charts", "keyword");
+    p.instance.properties = json!({"functions":names,"charts":charts});
+    p.instance.children = Buds::lazy(move |bloom| {
         let target = VocabularyKind::qualified("rust.function")?;
-        let grammar = bloom.grammar_for(&target)?;
-        let mut children = vec![];
-        for name in &names {
-            let source = if charts {
-                format!("fn {name}() {{\n    flowchart {{ a --> b }}\n}}")
-            } else {
-                format!("fn {name}() {{}}")
-            };
-            let tree = bloom.parse(&grammar, &source)?;
-            children.push(bloom.instantiate_child(
-                &target,
-                &tree,
-                parent,
-                Some(name),
-                None,
-                &[],
-            )?);
-        }
-        Ok(children)
+        Ok(names
+            .iter()
+            .map(|name| {
+                let text = if charts {
+                    format!("fn {name}() {{\n    flowchart {{ a --> b }}\n}}")
+                } else {
+                    format!("fn {name}() {{}}")
+                };
+                bloom.parse_declaration(&target, &bloom.generated_source(&text))
+            })
+            .collect())
     });
-    Ok(Instance {
-        identity: ids.fresh(None)?,
-        name: None,
-        contents: input.source.clone(),
-        children,
-    })
+    Ok(())
 }

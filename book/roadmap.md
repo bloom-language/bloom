@@ -54,9 +54,9 @@ Complete for local vocabulary discovery and inspection in the working tree. The 
 **Tasks**
 
 - [x] [Try a typed example](inspection.md#try-an-example) against a selected kind and inspect its syntax tree or recovery nodes.
-- [ ] Verify upstream generator and runtime provenance and trace the example tree from parsing through rendering, including negative tests for substitution.
-- [x] Instantiate the selected example parses. Retain each component’s `flora-declaration` behind a host `declaration` handle.
-- [x] Parse each paragraph independently and expose ambiguity diagnostics. Let flora select embedded subtrees or parse generated source and explicitly construct children through the same WIT operation. Inspect generated source separately in Meta.
+- [x] Dispatch source to Wasm parsers and inspect partial results, token captures, properties and shallow diagnostics.
+- [x] Reserve identities before parsing and wrap selected guest declarations in host handles.
+- [x] Parse each paragraph independently. Follow explicit syntax edges and inspect generated buds in their own source.
 - [x] Run single-file examples through the CLI library in isolated, editable [Rust fixtures](working-on-bloom.md#test-a-single-example) with locally built components.
 - [x] Expose the root list, source, trees and linked vocabulary through a structured interface and the Meta view for standalone files.
 - [ ] Exercise the same navigation programmatically and in a browser, including embedded sources as discovery expands.
@@ -68,21 +68,21 @@ Complete for local vocabulary discovery and inspection in the working tree. The 
 Follow a function’s guest-provided buds to their contents and back to the selected source. Distinguish parse errors from construction failures.
 
 - **Anchor coverage:** [A-example-construction](inspection.md#A-example-construction) · `selected-input`, `dispatch`, `expansion`, `parse-origin`, `bud-identity`, `provenance`, `bud-order`, `failures` — Full.
-- **Evidence:** In the working tree based on `66b3094`, `tests/explore.cjs` exercises Rust → Mermaid → Rust construction, anonymous siblings, host forwarding, guest ordering, source navigation and failures. The follow-up on `9fe81ba` replaces slots with host parse-tree resources and explicit child requests. The Wasm test `eager_and_lazy_buds_preserve_identity` passes for Rust and the opt-in demo flora. The [browser checks](working-on-bloom.md#check-the-prototype) exercise shorthand expansion, generated source navigation, changed target syntax, nested generated origins, modified subtree rejection and guest receipt of a required context option. The in-process tests in `tests/examples.rs` check parent and bud identities, parse origins, generated source sharing and ambiguity resolution after a file edit. Identities remain request-local. Address resolution and project-wide lookup remain open. The host accepts only parser-issued trees.
+- **Evidence:** The Wasm test `eager_and_lazy_buds_preserve_identity` and integration fixtures in `tests/examples.rs` check parentage, generated errors, nested origins, syntax-only intents and partial recovery. The browser test reverses bud order while preserving syntax and exercises generated source navigation.
 
-#### Trace an example to upstream Tree-sitter {#bloom-explore-parser}
+#### Trace an example to its Wasm flora {#bloom-explore-parser}
 
-Demonstrate that the example browser displays the upstream parser’s result and that the checks detect a fork or a discarded result.
+Change a parser in the component without changing the host or documented grammar. Exercise recovery and ambiguity through the same component interface.
 
-- **Anchor coverage:** [A-example-parsing](inspection.md#A-example-parsing) · `upstream`, `grammar-origin`, `independent`, `runtime`, `fidelity` — Full.
-- **Evidence:** Partial. The prototype checks below exercise a changed keyword and selected tree details. The lockfile records registry releases of `tree-sitter-generate` and `tree-sitter` 0.26.3. On the working tree based on `9fe81ba`, `paragraph_tests` passed for a cached enclosing parser across one, two and zero candidates, moved duplicate occurrences and selected cover rules. Parallel compilation exposed a loader lock collision fixed by distinct temporary language names. Linked source provenance, production data flow, substitution checks and full tree correspondence remain unverified.
+- **Anchor coverage:** [A-example-parsing](inspection.md#A-example-parsing) · `optional-grammar`, `grammar-origin`, `independent`, `recovery`, `fidelity` — Full.
+- **Evidence:** The browser test rebuilds the Rust parser to accept `fun` while the documented grammar still says `fn`. Core intent has no grammar. The CLI fixtures exercise complete, partial, ambiguous and unrecognized readings. The previous upstream Tree-sitter provenance task applied to the retired host parser.
 
 #### Explore the same workspace together {#bloom-explore-meta}
 
 Trace a function from the filtered root list through its nested parse and grammar to the shared context and Mermaid kind. Confirm that calling through the child’s host handle reaches the Mermaid instance. Compare the browser and programmatic results on the same fixtures.
 
 - **Anchor coverage:** [A-workspace-exploration](inspection.md#A-workspace-exploration) · `roots`, `selection` — Full; [A-declaration-inspection](inspection.md#A-declaration-inspection) · `source`, `tree`, `independent` — Full; [A-vocabulary-exploration](inspection.md#A-vocabulary-exploration) · `kinds` — Full; [A-inspection-parity](inspection.md#A-inspection-parity) · `declarations`, `instances` — Full; [A-flora-component](component.md#A-flora-component) · `parsed-instance` — Partial: sample components and host forwarding. Broader coverage remains with `bloom-sources`.
-- **Evidence:** Partial. In the working tree based on `f3b9d4f`, the [prototype checks](working-on-bloom.md#check-the-prototype) exercised all five sample grammars in Chromium. The browser test checked a nested Mermaid chart against the API, selected text after a multibyte character, recovered after an incomplete edit and parsed with a rebuilt Rust component. The Rust test checks fields, byte spans, a missing token and extra input. The earlier combined grammar experiment is superseded by the independent parser above. The follow-up on `5fe0bd8` compares `inspect` output with `/api/workspace`, filters authored roots, navigates to a kind and back, and selects a nested chart after multibyte text and CRLF line breaks. Full directive sequences, the complete grammar dialect and embedded source discovery remain open.
+- **Evidence:** The browser suite compares `inspect` with the workspace API, filters roots and selects a nested chart after multibyte text and CRLF. Embedded file discovery and qualified sequences remain open.
 
 ## Milestone 3. Read project declarations {#bloom-sources}
 
@@ -236,7 +236,7 @@ Core flora self-specification (`A-core-flora-specification`, all criteria) remai
 Named-list assembly and navigation are deferred until the parse representation supports distributed source spans and the contribution-cycle policy is settled. Cover all criteria of [A-list-contributions](flora.md#A-list-contributions), `A-markdown-declarations` criterion `list-contribution`, and `A-mdbook-presentation` criterion `list-navigation`. These are design obligations with no implementation evidence yet.
 
 
-The [Rust flora SDK](integrations/rust-sdk.md) remains to be scoped into implementation work, separately from the Rust test adapter. Settle the proposed trait surface, shared handles, parse helpers, async dispatch, export helper, and host-service test fixtures, then assemble the documentation flora into a buildable example. Cover all criteria of `A-rust-sdk-vocabulary`, `A-rust-sdk-construction`, `A-rust-sdk-declaration`, `A-rust-sdk-inspection`, and `A-rust-sdk-presentation`, along with `A-rust-flora-sdk` criteria `component`, `typed-answer`, `revision`, `assessment-authority`, `finalization`, and `host-errors`. The prototype helper in `flora/sdk` covers discovery and example construction with host parse-tree handles, typed JSON traversal and request-local handles. The full SDK criteria remain unverified.
+The [Rust flora SDK](integrations/rust-sdk.md) remains to be scoped into implementation work, separately from the Rust test adapter. Settle the proposed trait surface, shared handles, parse helpers, async dispatch, export helper, and host-service test fixtures, then assemble the documentation flora into a buildable example. Cover all criteria of `A-rust-sdk-vocabulary`, `A-rust-sdk-construction`, `A-rust-sdk-declaration`, `A-rust-sdk-inspection`, and `A-rust-sdk-presentation`, along with `A-rust-flora-sdk` criteria `component`, `typed-answer`, `revision`, `assessment-authority`, `finalization`, and `host-errors`. The prototype helper in `flora/sdk` covers discovery and example construction with source slices, a parser cursor and request-local handles. The full SDK criteria remain unverified.
 
 These milestones focus on the introductory author workflow. Full cross-flora item-list composition (`A-itemlist-context`, including `single-tag` selection of one context, rejection of boolean context expressions, and parent-supplied context values during child instantiation), blossoming (`A-blossoming` and `A-declaration-graph` criterion `verify-every-form`), the breadth of Rust/Mermaid/WIT kind verification, and MCP/agent entry points remain to be scoped into later milestones. Their existing design obligations are retained. Parsing and presentation prototypes must not claim those areas complete from a representative example.
 

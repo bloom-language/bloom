@@ -20,20 +20,6 @@ struct Declaration {
     buds: Vec<u32>,
 }
 
-#[derive(Deserialize)]
-struct Parses {
-    parses: Vec<Parse>,
-}
-
-#[derive(Deserialize)]
-struct Parse {
-    row: usize,
-    parent_row: Option<usize>,
-    grammar: String,
-    start: usize,
-    end: usize,
-}
-
 impl Output {
     pub fn expect_declarations(&self, expected: Expect) -> &Self {
         let Declarations { declarations } =
@@ -80,28 +66,33 @@ impl Output {
     }
 
     pub fn expect_parses(&self, expected: Expect) -> &Self {
-        let Parses { parses } = serde_json::from_str(&self.stdout).expect("expected CLI parses");
-        let mut text = String::new();
-        let mut ancestors = Vec::new();
-        let mut previous = None;
-        for parse in parses {
-            assert!(
-                previous.is_none_or(|row| row < parse.row),
-                "invalid parse row order"
-            );
-            previous = Some(parse.row);
-            while ancestors.last().copied() != parse.parent_row {
-                ancestors.pop().expect("parse parent is not an ancestor");
-            }
-            let indent = "    ".repeat(ancestors.len());
+        fn visit(
+            text: &mut String,
+            records: &[serde_json::Value],
+            row: &serde_json::Value,
+            depth: usize,
+        ) {
+            let indent = "    ".repeat(depth);
             writeln!(
                 text,
                 "{indent}{} {}..{}",
-                parse.grammar, parse.start, parse.end
+                row["kind"].as_str().unwrap(),
+                row["start"],
+                row["end"]
             )
             .unwrap();
-            ancestors.push(parse.row);
+            for element in row["syntax"].as_array().unwrap() {
+                if let Some(id) = element.get("embedded") {
+                    let child = records.iter().find(|r| r["identity"] == *id).unwrap();
+                    assert_eq!(child["parent"], row["identity"]);
+                    visit(text, records, child, depth + 1);
+                }
+            }
         }
+        let result = self.json().unwrap();
+        let records = result["records"].as_array().unwrap();
+        let mut text = String::new();
+        visit(&mut text, records, &records[0], 0);
         expected.assert_eq(&text);
         self
     }

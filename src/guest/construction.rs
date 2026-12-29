@@ -1,12 +1,15 @@
+//! Each candidate runs in an isolated component instance. Only handles to
+//! selected children cross back into its store. Losing candidates drop here.
 use super::{Discovery, Runtime, State, bloom::flora::construction::*};
-use crate::{catalog::Catalog, example};
+use crate::{catalog::Catalog, example, paragraphs};
 use anyhow::{Context, Result, ensure};
-use bloom_tree::{Node, Tree};
-use serde::Serialize;
-use std::sync::atomic::{AtomicU32, Ordering as MemoryOrder};
 use std::{
     collections::BTreeMap,
-    sync::{Arc, Mutex},
+    ops::Range,
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicU32, Ordering as MemoryOrder},
+    },
 };
 use wasmtime::{
     Store,
@@ -14,192 +17,238 @@ use wasmtime::{
 };
 use wasmtime_wasi::WasiCtx;
 
-#[derive(Serialize)]
-pub struct DeclarationInfo {
-    identity: u32,
-    kind: String,
-    name: Option<String>,
-    parent: Option<u32>,
-    context: Option<String>,
-    contents: String,
-    node: Option<usize>,
-    generated: Option<Generated>,
-    component: Option<String>,
-    options: Vec<(String, String)>,
-    buds: Vec<u32>,
+#[derive(Clone)]
+pub struct View {
+    text: Arc<str>,
+    range: Range<usize>,
+    origin: u32,
 }
-
-// Separate roots are constructed in isolated stores. Give the CLI snapshot
-// dense identities across the complete project, preserving guest bud order.
-pub fn renumber(items: &mut [DeclarationInfo], offset: usize) -> Result<()> {
-    let ids: BTreeMap<_, _> = items
-        .iter()
-        .enumerate()
-        .map(|(i, d)| (d.identity, (offset + i + 1) as u32))
-        .collect();
-    ensure!(ids.len() == items.len(), "Repeated declaration identity");
-    let map = |id: u32| {
-        ids.get(&id)
-            .copied()
-            .context("Unknown declaration identity")
-    };
-    for item in items {
-        item.identity = map(item.identity)?;
-        item.parent = item.parent.map(map).transpose()?;
-        for bud in &mut item.buds {
-            *bud = map(*bud)?;
+impl View {
+    pub fn new(text: &str) -> Self {
+        Self {
+            text: text.into(),
+            range: 0..text.len(),
+            origin: 0,
         }
     }
-    Ok(())
+    fn read(&self) -> &str {
+        &self.text[self.range.clone()]
+    }
+    pub fn slice(&self, r: Range<usize>) -> Result<Self> {
+        self.read().get(r.clone()).context("Invalid source span")?;
+        Ok(Self {
+            text: self.text.clone(),
+            range: self.range.start + r.start..self.range.start + r.end,
+            origin: self.origin,
+        })
+    }
+    fn relative(&self, child: &View) -> Result<Range<usize>> {
+        ensure!(
+            Arc::ptr_eq(&self.text, &child.text)
+                && self.range.start <= child.range.start
+                && child.range.end <= self.range.end,
+            "Embedded declaration outside source"
+        );
+        Ok(child.range.start - self.range.start..child.range.end - self.range.start)
+    }
 }
 
-// Each request owns a directory. Only metadata crosses stores, never a guest resource.
 struct Session {
     runtime: Arc<Runtime>,
     directory: Mutex<Vec<(Option<u32>, Option<String>)>>,
     catalog: Arc<Catalog>,
     next_source: AtomicU32,
 }
-
-pub(super) struct Frame {
+#[derive(Clone)]
+struct Scope {
     session: Arc<Session>,
     parent: Option<u32>,
-    identity: Option<u32>,
-    input: Input,
-
-    children: BTreeMap<u32, Live>,
     depth: usize,
+    context: Option<ContextId>,
 }
-
-// A live declaration owns its component store and, transitively, its children.
-// Dropping the root releases the entire request, including any guest-retained handles.
-struct Live {
+pub(super) struct Frame {
+    scope: Scope,
+    identity: u32,
+    children: BTreeMap<u32, Live>,
+}
+struct Guest {
     store: Store<State>,
     bindings: Discovery,
     handle: ResourceAny,
-    identity: u32,
-    kind: String,
+}
+struct Live {
+    id: u32,
+    input: View,
+    kind: Option<String>,
+    context: Option<String>,
+    name: Option<String>,
+    partial: bool,
+    diagnostics: Vec<Diagnostic>,
+    guest: Option<Box<Guest>>,
+    alternatives: Vec<Live>,
 }
 
-struct Input {
-    tree: View,
-    component: Option<String>,
-    context: Option<ContextId>,
-    options: Vec<LinkOption>,
+fn qualified(kind: &VocabularyKind) -> String {
+    format!("{}.{}", kind.flora, kind.kind.join("."))
 }
-
-pub fn construct(
-    catalog: Arc<Catalog>,
-    runtime: Arc<Runtime>,
-    parsed: Arc<example::Parsed>,
-) -> Result<Vec<DeclarationInfo>> {
-    construct_at(catalog, runtime, parsed, None)
-}
-
-pub fn construct_at(
-    catalog: Arc<Catalog>,
-    runtime: Arc<Runtime>,
-    parsed: Arc<example::Parsed>,
-    file: Option<(&str, usize)>,
-) -> Result<Vec<DeclarationInfo>> {
-    let kind = parsed.kind.clone();
-    let mut tree = View::root(&catalog, parsed, 0)?;
-    if let Some((path, start)) = file {
-        tree.origin = Some((path.into(), start.try_into()?));
+fn vocabulary(id: &str) -> VocabularyKind {
+    let (flora, kind) = id.split_once('.').unwrap();
+    VocabularyKind {
+        flora: flora.into(),
+        kind: kind.split('.').map(String::from).collect(),
     }
-    let session = Arc::new(Session {
-        runtime,
-        directory: Mutex::default(),
-        catalog,
-        next_source: AtomicU32::new(1),
-    });
-    let input = Input {
-        tree,
-        component: None,
-        context: None,
-        options: vec![],
-    };
-    let mut root = Live::new(session, kind, input, None, 0)?;
-    let mut result = Vec::new();
-    root.visit(&mut result)?;
-    Ok(result)
+}
+fn context_name(c: &ContextId) -> String {
+    format!("{}.{}", c.flora, c.name)
+}
+fn range(span: &Span) -> Range<usize> {
+    span.start as usize..span.end as usize
 }
 
-impl Frame {
-    fn validate(&self, kind: &str, input: &Input) -> Result<()> {
-        let tree = &input.tree;
-        let context = input
-            .context
-            .as_ref()
-            .map(|c| format!("{}.{}", c.flora, c.name));
-        ensure!(tree.parsed.kind == kind, "Tree belongs to another kind");
-        if let Some((parent, at)) = &tree.parent {
-            ensure!(
-                parent.parsed.tree.nodes[*at].context == context,
-                "Wrong embedded context"
-            );
+impl Scope {
+    fn reserve(&self) -> Result<u32> {
+        let mut directory = self.session.directory.lock().unwrap();
+        ensure!(
+            directory.len() < u32::MAX as usize,
+            "Declaration identity space exhausted"
+        );
+        directory.push((self.parent, None));
+        Ok(directory.len() as u32)
+    }
+    fn error(
+        &self,
+        input: View,
+        message: impl Into<String>,
+        alternatives: Vec<Live>,
+    ) -> Result<Live> {
+        let end = input.read().len() as u32;
+        Ok(Live {
+            id: self.reserve()?,
+            kind: None,
+            input,
+            name: None,
+            partial: true,
+            context: self.context.as_ref().map(context_name),
+            guest: None,
+            alternatives,
+            diagnostics: vec![Diagnostic {
+                range: Span { start: 0, end },
+                level: Severity::Error,
+                message: message.into(),
+            }],
+        })
+    }
+    fn exact(&self, input: View, target: &str) -> Result<Live> {
+        if !self.session.catalog.kinds.contains_key(target) {
+            return self.error(input, format!("Unknown kind: {target}"), vec![]);
         }
+        match self.attempt(&input, target)? {
+            Some(d) => Ok(d),
+            None => self.error(input, format!("Expected {target}"), vec![]),
+        }
+    }
+    fn select(&self, whole: View) -> Result<Live> {
         let catalog = &self.session.catalog;
-        if let Some(id) = context {
-            let ctx = catalog.contexts.get(&id).context("Unknown context")?;
-            ensure!(ctx.supported_by.contains(kind), "Unsupported context");
-            for opt in &input.options {
-                ensure!(
-                    ctx.options.iter().any(|o| o.name == opt.key.text),
-                    "Unknown option {}",
-                    opt.key.text
+        let ctx = context_name(self.context.as_ref().context("Missing context")?);
+        let Some(allowed) = catalog.contexts.get(&ctx) else {
+            return self.error(whole, format!("Unknown context #{ctx}"), vec![]);
+        };
+        let text = whole.read();
+        let mut input = whole.clone();
+        let mut selector = None;
+        if let Some(rest) = text.strip_prefix(":::{bloom}") {
+            let Some((header, block)) = rest.split_once('\n') else {
+                return self.error(whole, "Missing directive body", vec![]);
+            };
+            let Some((body, tail)) = block.rsplit_once(":::") else {
+                return self.error(whole, "Missing closing fence", vec![]);
+            };
+            if !tail.trim().is_empty() && !tail.trim_start().starts_with("//") {
+                return self.error(whole, "Invalid closing fence", vec![]);
+            }
+            let selected = header.trim();
+            if selected.is_empty() {
+                return self.error(
+                    whole,
+                    "Expected a flora or kind selector in a standalone file",
+                    vec![],
                 );
             }
-            for opt in &ctx.options {
-                let count = input
-                    .options
-                    .iter()
-                    .filter(|o| o.key.text == opt.name)
-                    .count();
-                ensure!(
-                    count <= 1 && (!opt.required || count == 1),
-                    "Missing or repeated option {}",
-                    opt.name
+            let owner = selected.split('.').next().unwrap();
+            if !catalog.has_flora(owner) {
+                return self.error(whole.clone(), format!("Unknown flora: {owner}"), vec![]);
+            }
+            if selected.contains('.') && !catalog.kinds.contains_key(selected) {
+                return self.error(
+                    whole.clone(),
+                    format!("Unknown declaration kind: {selected}"),
+                    vec![],
                 );
             }
-        } else {
-            ensure!(input.options.is_empty(), "Options require a context");
+            let start = text.len() - block.len() + body.len() - body.trim_start().len();
+            input = whole.slice(start..start + body.trim().len())?;
+            selector = Some(selected);
         }
-        Ok(())
+        let mut complete = vec![];
+        let mut partial = vec![];
+        for id in &allowed.supported_by {
+            if selector.is_some_and(|s| s != id && id.split('.').next() != Some(s)) {
+                continue;
+            }
+            if let Some(candidate) = self.attempt(&input, id)? {
+                if candidate.partial {
+                    partial.push(candidate)
+                } else {
+                    complete.push(candidate)
+                }
+            }
+        }
+        let recovered = complete.is_empty();
+        let mut choices = if recovered { partial } else { complete };
+        match choices.len() {
+            0 => self.error(
+                input,
+                if ctx == "core.top-level" {
+                    "No matching declaration kind".into()
+                } else {
+                    format!("No complete reading in #{ctx}")
+                },
+                vec![],
+            ),
+            1 => Ok(choices.pop().unwrap()),
+            _ => {
+                let names = choices
+                    .iter()
+                    .filter_map(|d| d.kind.as_deref())
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                let reason = if recovered {
+                    "Multiple partial readings"
+                } else {
+                    "Ambiguous paragraph"
+                };
+                self.error(input, format!("{reason} in #{ctx}: {names}"), choices)
+            }
+        }
     }
-}
-
-impl Live {
-    fn new(
-        session: Arc<Session>,
-        kind: String,
-        input: Input,
-        parent: Option<u32>,
-        depth: usize,
-    ) -> Result<Self> {
-        ensure!(depth < 16, "Example nesting exceeds 16 declarations");
+    fn attempt(&self, input: &View, kind: &str) -> Result<Option<Live>> {
+        ensure!(self.depth < 16, "Example nesting exceeds 16 declarations");
         let (owner, local) = kind.split_once('.').context("Unqualified kind")?;
-        let runtime = &session.runtime;
+        let runtime = &self.session.runtime;
         let component = runtime.components.get(owner).context("Unknown flora")?;
+        let identity = self.reserve()?;
         let mut table = ResourceTable::new();
-        let tree = table.push(input.tree.clone())?;
-        let context = input.context.clone();
-        let options = input.options.clone();
-        // Use a fresh instance even for A → B → A. Wasm cannot synchronously
-        // re-enter the still-active instance of A through its own imports.
+        let source = table.push(input.clone())?;
+        // A -> B -> A cannot re-enter A's active Wasm store.
         let mut store = Store::new(
             runtime.linker.engine(),
             State {
                 ctx: WasiCtx::builder().build(),
                 table,
                 construction: Some(Frame {
-                    session: session.clone(),
-                    parent,
-                    identity: None,
-                    input,
-
+                    scope: self.clone(),
+                    identity,
                     children: BTreeMap::new(),
-                    depth,
                 }),
             },
         );
@@ -216,487 +265,457 @@ impl Live {
         }
         flora.resource_drop(&mut store)?;
         let selected = selected.context("Kind missing at construction")?;
-        let handle = api
-            .kind()
-            .call_instantiate(
-                &mut store,
-                selected,
-                Resource::new_borrow(0),
-                Resource::new_borrow(0),
-                parent.map(Resource::new_own),
-                context.as_ref(),
-                &options,
-                tree,
-            )?
-            .map_err(anyhow::Error::msg)
-            .with_context(|| format!("Constructing {kind}"))?;
+        let Some(handle) = api.kind().call_parse_declaration(
+            &mut store,
+            selected,
+            Resource::new_borrow(0),
+            Resource::new_own(identity),
+            source,
+        )?
+        else {
+            return Ok(None);
+        };
         selected.resource_drop(&mut store)?;
-        let identity = api
-            .flora_declaration()
-            .call_identity(&mut store, handle)?
-            .rep();
+        let decl = api.flora_declaration();
         ensure!(
-            store.data().construction.as_ref().and_then(|f| f.identity) == Some(identity),
-            "Unregistered declaration identity"
+            decl.call_identity(&mut store, handle)?.rep() == identity,
+            "Wrong declaration identity"
         );
-        Ok(Self {
-            store,
-            bindings,
-            handle,
-            identity,
-            kind,
-        })
-    }
-    fn contents(&mut self) -> Result<String> {
-        self.bindings
-            .bloom_flora_kinds_and_contexts()
-            .flora_declaration()
-            .call_contents(&mut self.store, self.handle)?
-            .map_err(anyhow::Error::msg)
-    }
-    fn visit(&mut self, output: &mut Vec<DeclarationInfo>) -> Result<()> {
-        let contents = self.contents()?;
-        let api = self
-            .bindings
-            .bloom_flora_kinds_and_contexts()
-            .flora_declaration();
-        let name = api.call_name(&mut self.store, self.handle)?;
-        let buds: Vec<_> = api
-            .call_buds(&mut self.store, self.handle, Resource::new_borrow(0))?
-            .map_err(anyhow::Error::msg)?
-            .into_iter()
-            .map(|h| h.rep())
-            .collect();
-        let frame = self
-            .store
-            .data_mut()
-            .construction
-            .as_mut()
-            .context("Missing construction frame")?;
-        let input = &frame.input;
-        let context = input
-            .context
-            .as_ref()
-            .map(|c| format!("{}.{}", c.flora, c.name));
-        let authored = input.tree.source_id == 0;
-        let entry = frame.session.directory.lock().unwrap()[self.identity as usize - 1].clone();
-        ensure!(entry.1 == name, "Declaration name disagrees with directory");
-        output.push(DeclarationInfo {
-            identity: self.identity,
-            kind: self.kind.clone(),
-            name,
-            parent: frame.parent,
-            context,
-            contents,
-            node: authored.then_some(input.tree.row),
-            generated: (!authored).then(|| Generated {
-                source_id: input.tree.source_id,
-                tree: input.tree.parsed.tree.clone(),
-            }),
-            component: input.component.clone(),
-            options: input
-                .options
-                .iter()
-                .map(|o| (o.key.text.clone(), o.value.text.clone()))
-                .collect(),
-            buds: buds.clone(),
-        });
-        for id in buds {
-            frame
-                .children
-                .remove(&id)
-                .context("Unknown or repeated bud")?
-                .visit(output)?;
+        let name = decl.call_name(&mut store, handle)?;
+        self.session.directory.lock().unwrap()[identity as usize - 1].1 = name.clone();
+        let partial = decl.call_partial_parse(&mut store, handle)?;
+        let diagnostics = decl.call_diagnostics(&mut store, handle)?;
+        for d in &diagnostics {
+            input.slice(range(&d.range))?;
         }
-        Ok(())
+        Ok(Some(Live {
+            id: identity,
+            input: input.clone(),
+            kind: Some(kind.into()),
+            context: self.context.as_ref().map(context_name),
+            name,
+            partial,
+            diagnostics,
+            guest: Some(Box::new(Guest {
+                store,
+                bindings,
+                handle,
+            })),
+            alternatives: vec![],
+        }))
     }
 }
 
+impl State {
+    fn frame(&self) -> Result<&Frame> {
+        self.construction.as_ref().context("Outside declaration")
+    }
+    fn child(&self, id: u32) -> Result<&Live> {
+        self.frame()?
+            .children
+            .get(&id)
+            .context("Unknown declaration")
+    }
+    fn scope(&self, context: Option<ContextId>) -> Result<Scope> {
+        let f = self.frame()?;
+        Ok(Scope {
+            session: f.scope.session.clone(),
+            parent: Some(f.identity),
+            depth: f.scope.depth + 1,
+            context,
+        })
+    }
+    fn retain(&mut self, child: Live) -> Resource<Declaration> {
+        let id = child.id;
+        self.construction
+            .as_mut()
+            .unwrap()
+            .children
+            .insert(id, child);
+        Resource::new_own(id)
+    }
+}
 impl Host for State {}
 impl HostFreshId for State {
-    fn ord(&mut self, id: Resource<FreshId>, other: Resource<FreshId>) -> Ordering {
-        match id.rep().cmp(&other.rep()) {
+    fn ord(&mut self, id: Resource<FreshId>, other: Resource<FreshId>) -> Result<Ordering> {
+        Ok(match id.rep().cmp(&other.rep()) {
             std::cmp::Ordering::Less => Ordering::LessThan,
             std::cmp::Ordering::Equal => Ordering::EqualTo,
             std::cmp::Ordering::Greater => Ordering::GreaterThan,
-        }
+        })
     }
-    fn hash(&mut self, id: Resource<FreshId>) -> u64 {
+    fn hash(&mut self, id: Resource<FreshId>) -> Result<u64> {
         use std::hash::{DefaultHasher, Hash, Hasher};
-        let mut hasher = DefaultHasher::new();
-        id.rep().hash(&mut hasher);
-        hasher.finish()
+        let mut h = DefaultHasher::new();
+        id.rep().hash(&mut h);
+        Ok(h.finish())
     }
-    fn clone(&mut self, id: Resource<FreshId>) -> Resource<FreshId> {
-        Resource::new_own(id.rep())
+    fn clone(&mut self, id: Resource<FreshId>) -> Result<Resource<FreshId>> {
+        Ok(Resource::new_own(id.rep()))
     }
     fn drop(&mut self, _: Resource<FreshId>) -> Result<()> {
         Ok(())
     }
 }
 impl HostDirectory for State {
-    fn fresh(
-        &mut self,
-        _: Resource<Directory>,
-        name: Option<String>,
-    ) -> Result<Resource<FreshId>, String> {
-        let frame = self.construction.as_mut().ok_or("Outside construction")?;
-        if frame.identity.is_some() {
-            return Err("Already registered".into());
-        }
-        let mut entries = frame.session.directory.lock().unwrap();
-        if entries.len() >= 64 {
-            return Err("Example exceeds 64 declarations".into());
-        }
-        entries.push((frame.parent, name));
-        frame.identity = Some(entries.len() as u32);
-        Ok(Resource::new_own(entries.len() as u32))
-    }
-    fn lookup(&mut self, _: Resource<Directory>, id: Resource<FreshId>) -> Option<Entry> {
-        self.construction
-            .as_ref()?
+    fn lookup(&mut self, _: Resource<Directory>, id: Resource<FreshId>) -> Result<Option<Entry>> {
+        Ok(self
+            .frame()?
+            .scope
             .session
             .directory
             .lock()
-            .ok()?
-            .get(id.rep().checked_sub(1)? as usize)
+            .unwrap()
+            .get(id.rep() as usize - 1)
             .map(|(parent, name)| Entry {
                 parent: parent.map(Resource::new_own),
                 name: name.clone(),
-            })
+            }))
     }
     fn drop(&mut self, _: Resource<Directory>) -> Result<()> {
         Ok(())
     }
 }
-fn qualified(target: VocabularyKind) -> Result<String, String> {
-    if target.flora.contains('.')
-        || target
-            .kind
-            .iter()
-            .any(|part| part.is_empty() || part.contains('.'))
-    {
-        return Err("Invalid kind path".into());
+impl HostSource for State {
+    fn text(&mut self, s: Resource<View>) -> Result<String> {
+        Ok(self.table.get(&s)?.read().into())
     }
-    Ok(format!("{}.{}", target.flora, target.kind.join(".")))
+    fn clone(&mut self, s: Resource<View>) -> Result<Resource<View>> {
+        Ok(self.table.push(self.table.get(&s)?.clone())?)
+    }
+    fn slice(&mut self, s: Resource<View>, r: Span) -> Result<Result<Resource<View>, String>> {
+        match self.table.get(&s)?.slice(range(&r)) {
+            Ok(view) => Ok(Ok(self.table.push(view)?)),
+            Err(e) => Ok(Err(e.to_string())),
+        }
+    }
+    fn drop(&mut self, s: Resource<View>) -> Result<()> {
+        self.table.delete(s)?;
+        Ok(())
+    }
 }
-
 impl HostBloomContext for State {
-    fn create_grammar_from_json(
-        &mut self,
-        _: Resource<BloomContext>,
-        json: String,
-    ) -> Result<Resource<Grammar>, String> {
-        let value: serde_json::Value = serde_json::from_str(&json).map_err(|e| e.to_string())?;
-        if value["rules"]
-            .as_object()
-            .is_none_or(|rules| rules.is_empty())
-            || value
-                .get("externals")
-                .is_some_and(|v| v != &serde_json::json!([]))
-        {
-            return Err("Expected nonempty grammar rules without external scanners".into());
-        }
-        self.table
-            .push(Syntax { json, kind: None })
-            .map_err(|e| e.to_string())
+    fn ids(&mut self, _: Resource<BloomContext>) -> Result<Resource<Directory>> {
+        Ok(Resource::new_own(0))
     }
-    fn grammar_for(
-        &mut self,
-        _: Resource<BloomContext>,
-        target: VocabularyKind,
-    ) -> Result<Resource<Grammar>, String> {
-        let frame = self
-            .construction
-            .as_ref()
-            .ok_or("Vocabulary is still loading")?;
-        let syntax = Syntax::registered(&frame.session.catalog, &qualified(target)?)
-            .map_err(|e| e.to_string())?;
-        self.table.push(syntax).map_err(|e| e.to_string())
+    fn parent(&mut self, _: Resource<BloomContext>) -> Result<Option<Resource<FreshId>>> {
+        Ok(self.frame()?.scope.parent.map(Resource::new_own))
     }
-    fn parse(
+    fn context(&mut self, _: Resource<BloomContext>) -> Result<Option<ContextId>> {
+        Ok(self.frame()?.scope.context.clone())
+    }
+    fn options(&mut self, _: Resource<BloomContext>) -> Result<Vec<LinkOption>> {
+        Ok(vec![])
+    }
+    fn generated_source(
         &mut self,
         _: Resource<BloomContext>,
-        grammar: Resource<Grammar>,
-        source: String,
-    ) -> Result<Resource<ParseTree>, String> {
-        let frame = self
-            .construction
-            .as_ref()
-            .ok_or("Vocabulary is still loading")?;
-        if source.len() > 32768 {
-            return Err("Generated source exceeds 32 KiB".into());
-        }
-        let syntax = self.table.get(&grammar).map_err(|e| e.to_string())?.clone();
-        let source_id = frame.session.next_source.fetch_add(1, MemoryOrder::Relaxed);
-        if source_id > 64 {
-            return Err("Example exceeds 64 generated parses".into());
-        }
-        let catalog = &frame.session.catalog;
-        let parsed = if let Some(kind) = &syntax.kind {
-            example::resolve(catalog, kind, &source)
-        } else {
-            let value = serde_json::from_str(&syntax.json).map_err(|e| e.to_string())?;
-            example::Grammar::from_json(&value)
-                .and_then(|g| example::resolve_with(catalog, "<private>", &g, &source))
-        }
-        .map_err(|e| format!("{e:#}"))?;
-        if !parsed.valid {
-            return Err(format!("Syntax error in generated {}", parsed.kind));
-        }
-        self.table
-            .push(View {
-                parsed,
-                syntax,
-                source_id,
-                origin: None,
-                parent: None,
-                row: 0,
+        text: String,
+    ) -> Result<Resource<View>> {
+        let origin = self
+            .frame()?
+            .scope
+            .session
+            .next_source
+            .try_update(MemoryOrder::Relaxed, MemoryOrder::Relaxed, |id| {
+                id.checked_add(1)
             })
-            .map_err(|e| e.to_string())
+            .map_err(|_| anyhow::anyhow!("Source identity space exhausted"))?;
+        Ok(self.table.push(View {
+            origin,
+            ..View::new(&text)
+        })?)
     }
-    fn instantiate_child(
+    fn parse_declaration(
         &mut self,
         _: Resource<BloomContext>,
         target: VocabularyKind,
-        input: Resource<ParseTree>,
-        parent: Resource<FreshId>,
-        component: Option<String>,
-        context: Option<ContextId>,
-        options: Vec<LinkOption>,
-    ) -> Result<Resource<Declaration>, String> {
-        let frame = self.construction.as_mut().ok_or("Outside construction")?;
-        if frame.identity != Some(parent.rep()) {
-            return Err("Wrong parent".into());
-        }
-        let kind = qualified(target)?;
-        let tree = self.table.get(&input).map_err(|e| e.to_string())?.clone();
-        let input = Input {
-            tree,
-            component,
-            context,
-            options,
-        };
-        frame.validate(&kind, &input).map_err(|e| e.to_string())?;
-        let child = Live::new(
-            frame.session.clone(),
-            kind,
-            input,
-            Some(parent.rep()),
-            frame.depth + 1,
-        )
-        .map_err(|e| format!("{e:#}"))?;
-        let id = child.identity;
-        frame.children.insert(id, child);
-        Ok(Resource::new_own(id))
+        input: Resource<View>,
+    ) -> Result<Resource<Declaration>> {
+        let child = self
+            .scope(None)?
+            .exact(self.table.get(&input)?.clone(), &qualified(&target))?;
+        Ok(self.retain(child))
+    }
+    fn parse_declarations(
+        &mut self,
+        _: Resource<BloomContext>,
+        context: ContextId,
+        input: Resource<View>,
+    ) -> Result<Vec<Resource<Declaration>>> {
+        let scope = self.scope(Some(context))?;
+        let view = self.table.get(&input)?.clone();
+        paragraphs::ranges(view.read())
+            .into_iter()
+            .map(|r| Ok(self.retain(scope.select(view.slice(r)?)?)))
+            .collect()
     }
     fn drop(&mut self, _: Resource<BloomContext>) -> Result<()> {
         Ok(())
     }
 }
 impl HostDeclaration for State {
-    fn identity(&mut self, handle: Resource<Declaration>) -> Resource<FreshId> {
-        Resource::new_own(handle.rep())
+    fn identity(&mut self, d: Resource<Declaration>) -> Result<Resource<FreshId>> {
+        Ok(Resource::new_own(d.rep()))
     }
-    fn contents(&mut self, handle: Resource<Declaration>) -> Result<String, String> {
+    fn name(&mut self, d: Resource<Declaration>) -> Result<Option<String>> {
+        Ok(self.child(d.rep())?.name.clone())
+    }
+    fn kind(&mut self, d: Resource<Declaration>) -> Result<Option<VocabularyKind>> {
+        Ok(self.child(d.rep())?.kind.as_deref().map(vocabulary))
+    }
+    fn input(&mut self, d: Resource<Declaration>) -> Result<Resource<View>> {
+        Ok(self.table.push(self.child(d.rep())?.input.clone())?)
+    }
+    fn partial_parse(&mut self, d: Resource<Declaration>) -> Result<bool> {
+        Ok(self.child(d.rep())?.partial)
+    }
+    fn diagnostics(&mut self, d: Resource<Declaration>) -> Result<Vec<Diagnostic>> {
+        Ok(self.child(d.rep())?.diagnostics.clone())
+    }
+    fn contents(&mut self, d: Resource<Declaration>) -> Result<Result<String, String>> {
         self.construction
             .as_mut()
-            .and_then(|f| f.children.get_mut(&handle.rep()))
-            .ok_or("Unknown child")?
+            .context("Outside declaration")?
+            .children
+            .get_mut(&d.rep())
+            .context("Unknown child")?
             .contents()
-            .map_err(|e| format!("{e:#}"))
     }
-    fn clone(&mut self, handle: Resource<Declaration>) -> Resource<Declaration> {
-        Resource::new_own(handle.rep())
+    fn clone(&mut self, d: Resource<Declaration>) -> Result<Resource<Declaration>> {
+        Ok(Resource::new_own(d.rep()))
     }
     fn drop(&mut self, _: Resource<Declaration>) -> Result<()> {
         Ok(())
     }
 }
 
-#[derive(Serialize)]
-struct Generated {
-    source_id: u32,
-    #[serde(flatten)]
-    tree: Tree,
+impl Live {
+    fn contents(&mut self) -> Result<Result<String, String>> {
+        let Some(g) = self.guest.as_mut() else {
+            return Ok(Ok(String::new()));
+        };
+        g.bindings
+            .bloom_flora_kinds_and_contexts()
+            .flora_declaration()
+            .call_contents(&mut g.store, g.handle)
+    }
 }
 
-#[derive(Clone)]
-pub struct Syntax {
-    pub(super) json: String,
-    kind: Option<String>,
+pub fn analyze(
+    catalog: Arc<Catalog>,
+    runtime: Arc<Runtime>,
+    input: View,
+    target: Option<&str>,
+    offset: u32,
+) -> Result<(Range<usize>, example::Parse)> {
+    let session = Arc::new(Session {
+        catalog,
+        runtime,
+        directory: Mutex::default(),
+        next_source: AtomicU32::new(1),
+    });
+    let scope = Scope {
+        session,
+        parent: None,
+        depth: 0,
+        context: target.is_none().then(|| ContextId {
+            flora: "core".into(),
+            name: "top-level".into(),
+        }),
+    };
+    let root = match target {
+        Some(id) => scope.exact(input, id)?,
+        None => scope.select(input)?,
+    };
+    let range = root.input.range.clone();
+    let mut snapshot = Snapshot {
+        offset,
+        ids: BTreeMap::new(),
+        root: range.start,
+        parse: example::Parse {
+            valid: true,
+            ..Default::default()
+        },
+    };
+    snapshot.visit(root, None, true, true)?;
+    Ok((range, snapshot.parse))
 }
-impl Syntax {
-    fn registered(catalog: &Catalog, id: &str) -> Result<Self> {
-        let kind = catalog.kinds.get(id).context("Unknown kind")?;
-        Ok(Self {
-            json: kind.grammar.to_string(),
-            kind: Some(id.into()),
-        })
-    }
-}
-pub struct Location(String);
 
-// A view points up through occurrences. Parsed data only points down, so
-// retaining a child's origin never introduces an Arc cycle.
-#[derive(Clone)]
-pub struct View {
-    parsed: Arc<example::Parsed>,
-    syntax: Syntax,
-    source_id: u32,
-    origin: Option<(String, u32)>,
-    parent: Option<(Arc<View>, usize)>,
-    row: usize,
+// Use snapshot-local labels. No losing candidate can affect displayed IDs.
+struct Snapshot {
+    offset: u32,
+    ids: BTreeMap<u32, u32>,
+    root: usize,
+    parse: example::Parse,
 }
-impl View {
-    fn root(catalog: &Catalog, parsed: Arc<example::Parsed>, source_id: u32) -> Result<Self> {
-        Ok(Self {
-            syntax: Syntax::registered(catalog, &parsed.kind)?,
-            parsed,
-            source_id,
-            origin: None,
-            parent: None,
-            row: 0,
-        })
+
+impl Snapshot {
+    fn label(&mut self, id: u32) -> u32 {
+        let next = self.offset + self.ids.len() as u32 + 1;
+        *self.ids.entry(id).or_insert(next)
     }
-    fn embedded(&self, at: usize, catalog: &Catalog) -> Result<Self> {
-        let child = self
-            .parsed
-            .children
-            .get(&at)
-            .context("Expected an independently parsed declaration")?;
-        let before: usize = self
-            .parsed
-            .children
-            .range(..at)
-            .map(|(_, c)| c.row_count())
-            .sum();
-        let mut view = Self::root(catalog, child.clone(), self.source_id)?;
-        view.row = self.row + at + 1 + before;
-        view.parent = Some((Arc::new(self.clone()), at));
-        Ok(view)
-    }
-}
-impl HostGrammar for State {
-    fn json(&mut self, g: Resource<Grammar>) -> String {
-        self.table.get(&g).unwrap().json.clone()
-    }
-    fn drop(&mut self, g: Resource<Grammar>) -> Result<()> {
-        self.table.delete(g)?;
-        Ok(())
-    }
-}
-impl HostAbsoluteParseLocation for State {
-    fn label(&mut self, l: Resource<AbsoluteParseLocation>) -> String {
-        self.table.get(&l).unwrap().0.clone()
-    }
-    fn drop(&mut self, l: Resource<AbsoluteParseLocation>) -> Result<()> {
-        self.table.delete(l)?;
-        Ok(())
-    }
-}
-impl HostParseTree for State {
-    fn json(&mut self, t: Resource<ParseTree>) -> String {
-        serde_json::to_string(&self.table.get(&t).unwrap().parsed.tree).unwrap()
-    }
-    fn grammar(&mut self, t: Resource<ParseTree>) -> Resource<Grammar> {
-        let syntax = self.table.get(&t).unwrap().syntax.clone();
-        self.table.push(syntax).unwrap()
-    }
-    fn clone(&mut self, t: Resource<ParseTree>) -> Resource<ParseTree> {
-        let view = self.table.get(&t).unwrap().clone();
-        self.table.push(view).unwrap()
-    }
-    fn span(&mut self, t: Resource<ParseTree>) -> ParseSpan {
-        let view = self.table.get(&t).unwrap();
-        if let Some((parent, at)) = &view.parent {
-            let node = &parent.parsed.tree.nodes[*at];
-            let range = node.input_range();
-            let (start, end) = (range.start as u32, range.end as u32);
-            let parent = (**parent).clone();
-            ParseSpan {
-                origin: ParseOrigin::Parent(self.table.push(parent).unwrap()),
-                start,
-                end,
+    fn visit(
+        &mut self,
+        mut live: Live,
+        parent: Option<u32>,
+        logical: bool,
+        visible: bool,
+    ) -> Result<()> {
+        use example::{Diagnostic as Issue, Element, Generated, Record};
+        let identity = self.label(live.id);
+        let mut syntax = vec![];
+        let mut embedded = vec![];
+        let mut referenced = vec![];
+        let mut buds = vec![];
+        let mut properties = serde_json::json!({});
+        let contents = live.contents()?.map_err(anyhow::Error::msg)?;
+        let mut children = BTreeMap::new();
+        if let Some(mut g) = live.guest.take() {
+            let api = g
+                .bindings
+                .bloom_flora_kinds_and_contexts()
+                .flora_declaration();
+            let fields = api
+                .call_properties(&mut g.store, g.handle)?
+                .map_err(anyhow::Error::msg)?;
+            let values = g.store.data_mut().fields(fields)?;
+            let mut last = 0;
+            for element in api.call_syntax(&mut g.store, g.handle)? {
+                let (r, item) = match element {
+                    SyntaxElement::Token(t) => {
+                        let r = range(&t.range);
+                        live.input.slice(r.clone())?;
+                        let token = Element::Token {
+                            start: r.start,
+                            end: r.end,
+                            capture: t.capture,
+                        };
+                        (r, token)
+                    }
+                    SyntaxElement::Embedded(d) => {
+                        let r = live.input.relative(&g.store.data().child(d.rep())?.input)?;
+                        embedded.push(d.rep());
+                        let child = Element::Embedded {
+                            start: r.start,
+                            end: r.end,
+                            embedded: self.label(d.rep()),
+                        };
+                        (r, child)
+                    }
+                };
+                ensure!(r.start >= last, "Overlapping or unordered syntax");
+                last = r.end;
+                syntax.push(item);
             }
-        } else {
-            let (label, start) = view.origin.clone().unwrap_or_else(|| {
-                (
-                    match view.source_id {
-                        0 => "editor".into(),
-                        n => format!("generated:{n}"),
-                    },
-                    0,
-                )
+            if logical {
+                buds = api
+                    .call_buds(&mut g.store, g.handle, Resource::new_borrow(0))?
+                    .map_err(anyhow::Error::msg)?
+                    .into_iter()
+                    .map(|d| d.rep())
+                    .collect();
+            }
+            properties = values.snapshot(|id| {
+                referenced.push(id);
+                self.label(id)
             });
-            let end = start + view.parsed.tree.source.len() as u32;
-            let location = Location(label);
-            ParseSpan {
-                origin: ParseOrigin::Absolute(self.table.push(location).unwrap()),
-                start,
-                end,
+            children = g.store.data_mut().construction.take().unwrap().children;
+        }
+        let generated = live.input.origin != 0;
+        let base = if generated { 0 } else { self.root };
+        let start = live.input.range.start - base;
+        let end = live.input.range.end - base;
+        let diagnostics = live
+            .diagnostics
+            .iter()
+            .map(|d| Issue {
+                start: d.range.start as usize,
+                end: d.range.end as usize,
+                message: d.message.clone(),
+                level: match d.level {
+                    Severity::Error => "error",
+                    Severity::Warning => "warning",
+                    Severity::Info => "info",
+                },
+                candidates: live
+                    .alternatives
+                    .iter()
+                    .filter_map(|a| a.kind.clone())
+                    .collect(),
+                generated: generated.then_some(live.input.origin),
+            })
+            .collect::<Vec<_>>();
+        if visible {
+            self.parse.valid &= !live.partial;
+            for mut d in diagnostics.clone() {
+                d.start += start;
+                d.end += start;
+                self.parse.valid &= d.level != "error";
+                self.parse.diagnostics.push(d);
             }
         }
-    }
-    fn subtree_from_path(
-        &mut self,
-        t: Resource<ParseTree>,
-        path: Vec<u32>,
-    ) -> Result<Resource<ParseTree>, String> {
-        let view = self.table.get(&t).map_err(|e| e.to_string())?;
-        let at = view
-            .parsed
-            .tree
-            .at_path(&path)
-            .ok_or("Invalid child path")?;
-        self.extract(t, at)
-    }
-    fn subtree_from_json(
-        &mut self,
-        t: Resource<ParseTree>,
-        json: String,
-    ) -> Result<Resource<ParseTree>, String> {
-        let node: Node = serde_json::from_str(&json).map_err(|e| e.to_string())?;
-        let view = self.table.get(&t).map_err(|e| e.to_string())?;
-        let mut indices = view
-            .parsed
-            .tree
-            .nodes
-            .iter()
-            .enumerate()
-            .filter(|(_, n)| **n == node);
-        let (at, _) = indices.next().ok_or("Modified or unknown embedding")?;
-        if indices.next().is_some() {
-            return Err("Ambiguous embedding".into());
+        let record = Arc::new(Record {
+            identity,
+            parent,
+            kind: live.kind.unwrap_or_else(|| "error".into()),
+            name: live.name,
+            context: live.context,
+            properties,
+            contents,
+            partial: live.partial,
+            diagnostics,
+            syntax,
+            buds: buds.iter().map(|&id| self.label(id)).collect(),
+            alternatives: live.alternatives.iter().map(|a| self.label(a.id)).collect(),
+            generated: generated.then(|| Generated {
+                source_id: live.input.origin,
+                source: live.input.read().into(),
+            }),
+            start,
+            end,
+        });
+        self.parse.records.push(record.clone());
+        if logical {
+            self.parse.declarations.push(record)
         }
-        self.extract(t, at)
-    }
-    fn drop(&mut self, t: Resource<ParseTree>) -> Result<()> {
-        self.table.delete(t)?;
+        for id in buds {
+            let child = children.remove(&id).context("Unknown or repeated bud")?;
+            self.visit(child, Some(identity), true, visible)?;
+        }
+        for id in embedded {
+            if let Some(child) = children.remove(&id) {
+                self.visit(child, Some(identity), false, visible)?;
+            }
+        }
+        // A property alone does not publish a bud or contribute diagnostics.
+        for id in referenced {
+            if let Some(child) = children.remove(&id) {
+                self.visit(child, Some(identity), false, false)?;
+            }
+        }
+        for candidate in live.alternatives {
+            self.visit(candidate, parent, false, false)?;
+        }
         Ok(())
-    }
-}
-impl State {
-    fn extract(
-        &mut self,
-        t: Resource<ParseTree>,
-        at: usize,
-    ) -> Result<Resource<ParseTree>, String> {
-        let view = self.table.get(&t).map_err(|e| e.to_string())?;
-        let catalog = &self
-            .construction
-            .as_ref()
-            .ok_or("No parse context")?
-            .session
-            .catalog;
-        let child = view.embedded(at, catalog).map_err(|e| e.to_string())?;
-        self.table.push(child).map_err(|e| e.to_string())
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn slices_preserve_origin_and_require_local_utf8_boundaries() -> Result<()> {
+        let file = View::new("before 🌿 after");
+        let leaf = file.slice(7..11)?;
+        assert_eq!(leaf.read(), "🌿");
+        assert_eq!(file.relative(&leaf)?, 7..11);
+        assert!(leaf.slice(0..1).is_err());
+        assert!(leaf.slice(0..5).is_err());
+        assert!(leaf.relative(&file).is_err());
+        assert!(file.relative(&View::new("🌿")).is_err());
+        Ok(())
+    }
 
     #[test]
     fn eager_and_lazy_buds_preserve_identity() -> Result<()> {
@@ -708,59 +727,41 @@ mod tests {
             directory: Mutex::default(),
             next_source: AtomicU32::new(1),
         });
-        for (kind, source, eager) in [
+        let scope = Scope {
+            session,
+            parent: None,
+            depth: 0,
+            context: None,
+        };
+        for (kind, text, eager) in [
             ("rust.function", "fn f() {\n  flowchart { a --> b }\n}", 1),
             ("demo.functions", "functions f, g", 0),
         ] {
-            let parsed = example::resolve(&session.catalog, kind, source)?;
-            let tree = View::root(&session.catalog, parsed, 0)?;
-            let mut live = Live::new(
-                session.clone(),
-                kind.into(),
-                Input {
-                    tree,
-                    component: None,
-                    context: None,
-                    options: vec![],
-                },
-                None,
-                0,
-            )?;
-            assert_eq!(
-                live.store
-                    .data()
-                    .construction
-                    .as_ref()
-                    .unwrap()
-                    .children
-                    .len(),
-                eager
-            );
-            let api = live
+            let live = scope.exact(View::new(text), kind)?;
+            let mut guest = live.guest.context("Missing declaration")?;
+            assert_eq!(guest.store.data().frame()?.children.len(), eager);
+            let api = guest
                 .bindings
                 .bloom_flora_kinds_and_contexts()
                 .flora_declaration();
             let mut buds = || -> Result<Vec<u32>> {
                 Ok(api
-                    .call_buds(&mut live.store, live.handle, Resource::new_borrow(0))?
+                    .call_buds(&mut guest.store, guest.handle, Resource::new_borrow(0))?
                     .map_err(anyhow::Error::msg)?
                     .into_iter()
-                    .map(|id| id.rep())
+                    .map(|d| d.rep())
                     .collect())
             };
             let first = buds()?;
-            assert_eq!(first.len(), if eager == 1 { 1 } else { 2 });
             assert_eq!(first, buds()?);
-            assert_eq!(
-                live.store
-                    .data()
-                    .construction
-                    .as_ref()
-                    .unwrap()
-                    .children
-                    .len(),
-                first.len()
-            );
+            assert_eq!(first.len(), if eager == 1 { 1 } else { 2 });
+            assert_eq!(guest.store.data().frame()?.children.len(), first.len());
+            let directory = scope.session.directory.lock().unwrap();
+            for (i, id) in first.iter().enumerate() {
+                let (parent, name) = &directory[*id as usize - 1];
+                assert_eq!(*parent, Some(live.id));
+                assert_eq!(name.as_deref(), (eager == 0).then(|| ["f", "g"][i]));
+            }
         }
         Ok(())
     }
