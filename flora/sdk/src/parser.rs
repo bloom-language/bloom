@@ -11,17 +11,12 @@ pub struct Parser<'a> {
 }
 
 impl<'a> Parser<'a> {
-    pub(crate) fn run(
-        bloom: &'a BloomContext,
-        identity: FreshId,
-        input: &'a Source,
-        read: Read,
-    ) -> Option<Instance> {
+    pub(crate) fn run(bloom: &'a BloomContext, input: &'a Source, read: Read) -> Option<Instance> {
         let text = input.text();
         let mut p = Self {
             bloom,
             input,
-            instance: Instance::new(identity, text.clone()),
+            instance: Instance::new(text.clone()),
             text,
             pos: 0,
         };

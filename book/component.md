@@ -3,7 +3,7 @@
 Every flora implements the same WIT world. Bloom supplies the trust-but-verify context when it asks a declaration to check a criterion.
 
 > **`A-flora-component`**: **Bloom checks kinds through a shared WebAssembly component interface**
-> Property: The [WIT draft](#wit-draft) extends the snapshot interface with verification and presentation. Each kind receives a borrowed Bloom context, a host-reserved identity and a source view. Bloom wraps a returned flora declaration and mediates calls between components. Declarations expose shallow diagnostics, syntax, properties, contents and logical buds. Criterion resources assess through a borrowed check context.
+> Property: The [WIT draft](#wit-draft) extends the snapshot interface with verification and presentation. Each kind receives a borrowed Bloom context and a source view. Bloom wraps a returned flora declaration and mediates calls between components. Declarations expose shallow diagnostics, syntax, properties, contents and logical buds. Criterion resources assess through a borrowed check context.
 > Authority: `R-flora-vocabulary`; `R-verification-graph`; `R-declaration-presentation`; `R-declaration-links`
 > - Criterion `discovery` [test]: Load two independently built flora through the same host bindings. From each, obtain its declared contexts and a kind resource and read the expected grammar from that resource.
 > - Criterion `parsed-instance` [test]: Parse two adjacent named structs in a `rust.struct` section. Read each selected parse snapshot and check that its root covers only the corresponding struct. Instantiate each declaration and check that its name and contents describe only that struct, including on a later call after instantiation returns.
@@ -29,9 +29,9 @@ sequenceDiagram
     participant Host as Bloom host
     participant Mermaid as Mermaid flora
 
-    Host->>Rust: parse-declaration(context, identity, source)
+    Host->>Rust: parse-declaration(context, source)
     Rust->>Host: parse-declarations(core.code, body slice)
-    Host->>Mermaid: parse-declaration(context, child identity, paragraph)
+    Host->>Mermaid: parse-declaration(context, paragraph)
     Mermaid-->>Host: Chart instance (flora-declaration)
     Note over Host: Wrap the Mermaid component and chart instance
     Host-->>Rust: Chart handle (declaration)
@@ -44,7 +44,7 @@ sequenceDiagram
     Mermaid-->>Host: Flowchart contents
 ```
 
-1. **Select the child.** Rust slices the function body and asks Bloom to parse it in `#core.code`. Bloom offers the diagram paragraph to eligible kinds. Each receives an identity with the function as parent.
+1. **Select the child.** Rust slices the function body and asks Bloom to parse it in `#core.code`. Bloom offers the diagram paragraph to eligible kinds.
 2. **Keep the handle.** Bloom calls the selected Mermaid kind's `parse-declaration`. On success, Mermaid returns its own `flora-declaration` for this chart. Bloom retains the resource with its component instance and gives Rust a host-defined `declaration` handle for the pair. The Rust function stores that handle. A kind can decline the paragraph. Bloom supplies an error handle when no kind accepts it.
 3. **Visit the same chart.** Later, the host traverses the function and calls `buds(context)`. The function returns a list with a clone of its stored handle. Calling `contents()` on that handle reaches the original chart in the Mermaid component, which supplies its serialized contents. The chart can be anonymous because the wrapper already identifies both the component and the instance.
 
@@ -73,7 +73,7 @@ The kind path selects a constructor in the vocabulary used for the parse. A decl
 
 A source exposes `text()`, `slice(range)` and `clone()`. Slices use half-open UTF-8 byte ranges relative to the current view. Bloom validates boundaries and keeps absolute locations private. Slicing the function body gives its first byte offset zero, even when the function moves.
 
-Bloom reserves an identity before calling a kind. A provisional declaration and its children may be dropped without a callback. Parsing must have no externally visible side effects. Bloom records the returned name and checks the identity. Numeric labels in Meta are local to the snapshot.
+Bloom wraps each returned declaration, including anonymous ones. Cloning the handle refers to the same declaration. A provisional declaration and its children may be dropped without a callback. Parsing must have no externally visible side effects. The parser receives no identifier. Bloom derives containment from the returned syntax and buds. Numeric labels in Meta are local to the snapshot.
 
 The flora chooses which subparses belong in `syntax()`. Token highlights carry capture names and local spans. Embedded handles must originate within the enclosing source, in source order without overlap. Each declaration reports only its own diagnostics. Bloom projects nested diagnostics and highlights through these edges. A flora decides its own recovery status independently of its children.
 
@@ -103,7 +103,7 @@ A declaration view is scoped to the context that issued it. Its inspected metada
 
 `validate-incoming-link` receives a `link` and borrowed check context during loading. For an incoming link, `node-id` is its source; the receiver is its target. Options and body retain their authored values. Validation admits an association but does not establish criterion satisfaction. Anchor authority well-formedness is a criterion, not a mandatory generic loading check.
 
-`incoming-links` and `outgoing-links` contribute edges; check-context queries inspect the assembled graph. `node-id` is a variant of outline address or fresh identity. The host directory allocates identities and stores parent/name metadata; it does not store or return flora resources. Unresolved anchor authorities produce no fabricated edge and are reported by `well-formed`.
+`incoming-links` and `outgoing-links` contribute edges; check-context queries inspect the assembled graph. `node-id` is a variant of outline address or fresh identity. The verification draft still proposes a directory for graph metadata. The parsing interface needs no directory. Unresolved anchor authorities produce no fabricated edge and are reported by `well-formed`.
 
 `buds` exposes authored children and generated declarations with optional child components. The host checks component validity and uniqueness beneath the parent. Named-list contributions belong to their destination owner. The [blossoming contract](flora.md#A-blossoming) retains original and intermediate forms together.
 
@@ -113,7 +113,7 @@ A declaration view is scoped to the context that issued it. Its inspected metada
 
 ## WIT draft
 
-The host imports include identity, directory, inspection, graph, rendering, and verification. Flora export declarations and kinds/contexts. Imported host interfaces exchange their own resources and transferable data, avoiding dependencies on another component's exported declaration type.
+The proposed verification world includes identity, directory, inspection, graph, rendering, and verification. Flora export declarations and kinds/contexts. Imported host interfaces exchange their own resources and transferable data, avoiding dependencies on another component's exported declaration type.
 
 ```wit
 {{#include ../design/flora.wit}}

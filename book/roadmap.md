@@ -55,7 +55,7 @@ Complete for local vocabulary discovery and inspection in the working tree. The 
 
 - [x] [Try a typed example](inspection.md#try-an-example) against a selected kind and inspect its syntax tree or recovery nodes.
 - [x] Dispatch source to Wasm parsers and inspect partial results, token captures, properties and shallow diagnostics.
-- [x] Reserve identities before parsing and wrap selected guest declarations in host handles.
+- [x] Wrap guest declarations in host handles and reuse those handles across properties, syntax and buds.
 - [x] Parse each paragraph independently. Follow explicit syntax edges and inspect generated buds in their own source.
 - [x] Run single-file examples through the CLI library in isolated, editable [Rust fixtures](working-on-bloom.md#test-a-single-example) with locally built components.
 - [x] Expose the root list, source, trees and linked vocabulary through a structured interface and the Meta view for standalone files.

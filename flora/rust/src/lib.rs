@@ -58,14 +58,6 @@ fn function(p: &mut Parser<'_>) -> Result<(), String> {
         if kind.flora == "core" && kind.kind == ["intent"] {
             continue;
         }
-        let entry = p
-            .bloom
-            .ids()
-            .lookup(&child.identity())
-            .ok_or("Unknown child")?;
-        if entry.parent.as_ref() != Some(&p.instance.identity) {
-            return Err("Wrong enclosing item".into());
-        }
         p.instance.contents.push_str(&format!(
             "\n\n{}.{}: {}",
             kind.flora,

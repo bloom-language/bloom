@@ -35,9 +35,6 @@ interface declarations {
     /// One instance of a kind. Bloom owns the handle returned by
     /// kind.parse-declaration and forwards calls through the owning component.
     resource flora-declaration {
-        /// Repeated calls return handles to the same logical identity.
-        identity: func() -> fresh-id;
-
         /// The optional name given to this declaration, such as `Character`.
         /// A flowchart may have no display name but still has a fresh identity.
         name: func() -> option<declaration-name>;
@@ -440,7 +437,6 @@ interface inspection {
 
     /// Shared host handle for a live declaration implemented by any loaded flora.
     resource declaration {
-        identity: func() -> fresh-id;
         name: func() -> option<string>;
         /// Absent for a host error with no selected kind.
         kind: func() -> option<vocabulary-kind>;
@@ -455,7 +451,6 @@ interface inspection {
     /// Scoped to the current candidate or declaration. Recursive calls
     /// receive their own scope. Discarded attempts cannot publish entries.
     resource bloom-context {
-        parent: func() -> option<fresh-id>;
         context: func() -> option<context-id>;
         options: func() -> list<link-option>;
 
@@ -463,8 +458,7 @@ interface inspection {
         generated-source: func(text: string) -> source;
 
         /// Parse the entire input as one declaration of the specified kind.
-        /// Bloom allocates the child identity under the current declaration
-        /// and wraps the result, even for calls into the requesting flora.
+        /// Bloom wraps the result, even for calls into the requesting flora.
         /// Preserve a partial result. An unknown target or no match yields
         /// a host error declaration without trying any other kind.
         parse-declaration: func(
@@ -472,8 +466,8 @@ interface inspection {
             input: borrow<source>,
         ) -> declaration;
 
-        /// The current declaration is the parent of each result, whether
-        /// called during parsing or later from buds().
+        /// Parsing alone establishes no containment. The caller chooses
+        /// which handles to return from syntax(), properties() and buds().
         /// One handle per paragraph in source order, including errors.
         /// One complete candidate wins over all partial candidates.
         /// Multiple complete candidates yield an ambiguity declaration.
@@ -605,7 +599,6 @@ interface kinds-and-contexts {
     use inspection.{bloom-context, flora-name, context-id, context-name, source};
     use declarations.{flora-declaration};
     use directory.{directory};
-    use identity.{fresh-id};
     use graph.{node-id, link-option, option-name, natural-language};
 
     /// Defines where declarations appear, what they constrain, and the values
@@ -646,16 +639,13 @@ interface kinds-and-contexts {
         /// Whether this kind supplies a blossom rule.
         can-blossom: func() -> bool;
 
-        /// Bloom allocates a fresh identity for each candidate before entry.
-        /// Its directory entry already has a parent (none at the root).
-        /// Bloom records the optional name after the parser returns.
+        /// Bloom wraps each returned resource, including anonymous declarations.
         /// None means unrecognized. Otherwise return a complete reading
         /// of the entire input or a partial declaration with diagnostics.
         /// All results and their descendants are provisional. Bloom may
         /// drop them without notice. Avoid externally visible side effects.
         parse-declaration: func(
             bloom: borrow<bloom-context>,
-            identity: fresh-id,
             input: borrow<source>,
         ) -> option<flora-declaration>;
     }

@@ -7,7 +7,7 @@ use std::{
     collections::BTreeMap,
     ops::Range,
     sync::{
-        Arc, Mutex,
+        Arc,
         atomic::{AtomicU32, Ordering as MemoryOrder},
     },
 };
@@ -55,20 +55,18 @@ impl View {
 
 struct Session {
     runtime: Arc<Runtime>,
-    directory: Mutex<Vec<(Option<u32>, Option<String>)>>,
+    next_declaration: AtomicU32,
     catalog: Arc<Catalog>,
     next_source: AtomicU32,
 }
 #[derive(Clone)]
 struct Scope {
     session: Arc<Session>,
-    parent: Option<u32>,
     depth: usize,
     context: Option<ContextId>,
 }
 pub(super) struct Frame {
     scope: Scope,
-    identity: u32,
     children: BTreeMap<u32, Live>,
 }
 struct Guest {
@@ -106,14 +104,14 @@ fn range(span: &Span) -> Range<usize> {
 }
 
 impl Scope {
-    fn reserve(&self) -> Result<u32> {
-        let mut directory = self.session.directory.lock().unwrap();
-        ensure!(
-            directory.len() < u32::MAX as usize,
-            "Declaration identity space exhausted"
-        );
-        directory.push((self.parent, None));
-        Ok(directory.len() as u32)
+    // Private resource keys never cross the component boundary as values.
+    fn declaration_key(&self) -> Result<u32> {
+        self.session
+            .next_declaration
+            .try_update(MemoryOrder::Relaxed, MemoryOrder::Relaxed, |id| {
+                id.checked_add(1)
+            })
+            .map_err(|_| anyhow::anyhow!("Declaration handle space exhausted"))
     }
     fn error(
         &self,
@@ -123,7 +121,7 @@ impl Scope {
     ) -> Result<Live> {
         let end = input.read().len() as u32;
         Ok(Live {
-            id: self.reserve()?,
+            id: self.declaration_key()?,
             kind: None,
             input,
             name: None,
@@ -236,7 +234,6 @@ impl Scope {
         let (owner, local) = kind.split_once('.').context("Unqualified kind")?;
         let runtime = &self.session.runtime;
         let component = runtime.components.get(owner).context("Unknown flora")?;
-        let identity = self.reserve()?;
         let mut table = ResourceTable::new();
         let source = table.push(input.clone())?;
         // A -> B -> A cannot re-enter A's active Wasm store.
@@ -247,7 +244,6 @@ impl Scope {
                 table,
                 construction: Some(Frame {
                     scope: self.clone(),
-                    identity,
                     children: BTreeMap::new(),
                 }),
             },
@@ -269,7 +265,6 @@ impl Scope {
             &mut store,
             selected,
             Resource::new_borrow(0),
-            Resource::new_own(identity),
             source,
         )?
         else {
@@ -277,19 +272,14 @@ impl Scope {
         };
         selected.resource_drop(&mut store)?;
         let decl = api.flora_declaration();
-        ensure!(
-            decl.call_identity(&mut store, handle)?.rep() == identity,
-            "Wrong declaration identity"
-        );
         let name = decl.call_name(&mut store, handle)?;
-        self.session.directory.lock().unwrap()[identity as usize - 1].1 = name.clone();
         let partial = decl.call_partial_parse(&mut store, handle)?;
         let diagnostics = decl.call_diagnostics(&mut store, handle)?;
         for d in &diagnostics {
             input.slice(range(&d.range))?;
         }
         Ok(Some(Live {
-            id: identity,
+            id: self.declaration_key()?,
             input: input.clone(),
             kind: Some(kind.into()),
             context: self.context.as_ref().map(context_name),
@@ -320,7 +310,6 @@ impl State {
         let f = self.frame()?;
         Ok(Scope {
             session: f.scope.session.clone(),
-            parent: Some(f.identity),
             depth: f.scope.depth + 1,
             context,
         })
@@ -336,46 +325,6 @@ impl State {
     }
 }
 impl Host for State {}
-impl HostFreshId for State {
-    fn ord(&mut self, id: Resource<FreshId>, other: Resource<FreshId>) -> Result<Ordering> {
-        Ok(match id.rep().cmp(&other.rep()) {
-            std::cmp::Ordering::Less => Ordering::LessThan,
-            std::cmp::Ordering::Equal => Ordering::EqualTo,
-            std::cmp::Ordering::Greater => Ordering::GreaterThan,
-        })
-    }
-    fn hash(&mut self, id: Resource<FreshId>) -> Result<u64> {
-        use std::hash::{DefaultHasher, Hash, Hasher};
-        let mut h = DefaultHasher::new();
-        id.rep().hash(&mut h);
-        Ok(h.finish())
-    }
-    fn clone(&mut self, id: Resource<FreshId>) -> Result<Resource<FreshId>> {
-        Ok(Resource::new_own(id.rep()))
-    }
-    fn drop(&mut self, _: Resource<FreshId>) -> Result<()> {
-        Ok(())
-    }
-}
-impl HostDirectory for State {
-    fn lookup(&mut self, _: Resource<Directory>, id: Resource<FreshId>) -> Result<Option<Entry>> {
-        Ok(self
-            .frame()?
-            .scope
-            .session
-            .directory
-            .lock()
-            .unwrap()
-            .get(id.rep() as usize - 1)
-            .map(|(parent, name)| Entry {
-                parent: parent.map(Resource::new_own),
-                name: name.clone(),
-            }))
-    }
-    fn drop(&mut self, _: Resource<Directory>) -> Result<()> {
-        Ok(())
-    }
-}
 impl HostSource for State {
     fn text(&mut self, s: Resource<View>) -> Result<String> {
         Ok(self.table.get(&s)?.read().into())
@@ -395,12 +344,6 @@ impl HostSource for State {
     }
 }
 impl HostBloomContext for State {
-    fn ids(&mut self, _: Resource<BloomContext>) -> Result<Resource<Directory>> {
-        Ok(Resource::new_own(0))
-    }
-    fn parent(&mut self, _: Resource<BloomContext>) -> Result<Option<Resource<FreshId>>> {
-        Ok(self.frame()?.scope.parent.map(Resource::new_own))
-    }
     fn context(&mut self, _: Resource<BloomContext>) -> Result<Option<ContextId>> {
         Ok(self.frame()?.scope.context.clone())
     }
@@ -455,9 +398,6 @@ impl HostBloomContext for State {
     }
 }
 impl HostDeclaration for State {
-    fn identity(&mut self, d: Resource<Declaration>) -> Result<Resource<FreshId>> {
-        Ok(Resource::new_own(d.rep()))
-    }
     fn name(&mut self, d: Resource<Declaration>) -> Result<Option<String>> {
         Ok(self.child(d.rep())?.name.clone())
     }
@@ -512,12 +452,11 @@ pub fn analyze(
     let session = Arc::new(Session {
         catalog,
         runtime,
-        directory: Mutex::default(),
+        next_declaration: AtomicU32::new(1),
         next_source: AtomicU32::new(1),
     });
     let scope = Scope {
         session,
-        parent: None,
         depth: 0,
         context: target.is_none().then(|| ContextId {
             flora: "core".into(),
@@ -724,12 +663,11 @@ mod tests {
         let session = Arc::new(Session {
             catalog: Arc::new(catalog),
             runtime,
-            directory: Mutex::default(),
+            next_declaration: AtomicU32::new(1),
             next_source: AtomicU32::new(1),
         });
         let scope = Scope {
             session,
-            parent: None,
             depth: 0,
             context: None,
         };
@@ -756,10 +694,8 @@ mod tests {
             assert_eq!(first, buds()?);
             assert_eq!(first.len(), if eager == 1 { 1 } else { 2 });
             assert_eq!(guest.store.data().frame()?.children.len(), first.len());
-            let directory = scope.session.directory.lock().unwrap();
             for (i, id) in first.iter().enumerate() {
-                let (parent, name) = &directory[*id as usize - 1];
-                assert_eq!(*parent, Some(live.id));
+                let name = &guest.store.data().child(*id)?.name;
                 assert_eq!(name.as_deref(), (eager == 0).then(|| ["f", "g"][i]));
             }
         }

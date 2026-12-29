@@ -8,22 +8,10 @@ wit_bindgen::generate!({
 pub use exports::bloom::flora::kinds_and_contexts::*;
 
 pub use bloom::flora::construction::{
-    BloomContext, ContextId, Declaration, Diagnostic, Directory, FreshId, Ordering, PropertyValue,
-    Severity, Source, Span, SyntaxElement, TokenHighlight, VocabularyKind,
+    BloomContext, ContextId, Declaration, Diagnostic, PropertyValue, Severity, Source, Span,
+    SyntaxElement, TokenHighlight, VocabularyKind,
 };
 pub use serde_json::{Value, json};
-
-impl PartialEq for FreshId {
-    fn eq(&self, other: &Self) -> bool {
-        matches!(self.ord(other), Ordering::EqualTo)
-    }
-}
-impl Eq for FreshId {}
-impl std::hash::Hash for FreshId {
-    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
-        state.write_u64(FreshId::hash(self))
-    }
-}
 
 impl VocabularyKind {
     pub fn qualified(id: &str) -> Result<Self, String> {
@@ -86,7 +74,6 @@ fn build_fields(fields: &[(String, Property)]) -> Result<Vec<(String, PropertyVa
 }
 
 pub struct Instance {
-    pub identity: FreshId,
     pub name: Option<String>,
     pub contents: String,
     pub children: Buds,
@@ -98,9 +85,8 @@ pub struct Instance {
 }
 
 impl Instance {
-    pub fn new(identity: FreshId, contents: String) -> Self {
+    pub fn new(contents: String) -> Self {
         Self {
-            identity,
             contents,
             name: None,
             children: Buds::default(),
@@ -140,9 +126,6 @@ impl GuestFloraDeclaration for Instance {
                 SyntaxElement::Embedded(d) => SyntaxElement::Embedded(d.clone()),
             })
             .collect()
-    }
-    fn identity(&self) -> FreshId {
-        self.identity.clone()
     }
     fn name(&self) -> Option<String> {
         self.name.clone()
@@ -207,13 +190,8 @@ impl GuestKind for Definition {
             })
             .collect()
     }
-    fn parse_declaration(
-        &self,
-        bloom: &BloomContext,
-        identity: FreshId,
-        input: &Source,
-    ) -> Option<FloraDeclaration> {
-        Parser::run(bloom, identity, input, self.parse).map(FloraDeclaration::new)
+    fn parse_declaration(&self, bloom: &BloomContext, input: &Source) -> Option<FloraDeclaration> {
+        Parser::run(bloom, input, self.parse).map(FloraDeclaration::new)
     }
     fn grammar(&self) -> Option<String> {
         self.grammar.map(String::from)

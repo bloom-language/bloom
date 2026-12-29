@@ -42,23 +42,6 @@ interface construction {
         embedded(declaration),
     }
 
-    enum ordering { less-than, equal-to, greater-than }
-    resource fresh-id {
-        ord: func(other: borrow<fresh-id>) -> ordering;
-        hash: func() -> u64;
-        clone: func() -> fresh-id;
-    }
-    record entry {
-        /// The declaration whose context requested this parse, if any.
-        /// Returning a handle from syntax() or buds() never reparents it.
-        parent: option<fresh-id>,
-        name: option<string>,
-    }
-    resource directory {
-        /// Lookup is confined to the current branch of speculative parsing.
-        lookup: func(id: borrow<fresh-id>) -> option<entry>;
-    }
-
     record vocabulary-kind { flora: string, kind: list<string> }
     record context-id { flora: string, name: string }
     record option-name { text: string }
@@ -77,7 +60,6 @@ interface construction {
     /// Bloom's handle to a selected flora declaration or a host error.
     /// The same declaration can appear in both syntax and buds.
     resource declaration {
-        identity: func() -> fresh-id;
         name: func() -> option<string>;
         /// Absent for a host error with no selected kind.
         kind: func() -> option<vocabulary-kind>;
@@ -90,10 +72,8 @@ interface construction {
     }
 
     /// Scoped to the current candidate or declaration. Recursive calls
-    /// receive their own scope. Discarded attempts cannot publish entries.
+    /// receive their own scope. Discarded attempts publish no results.
     resource bloom-context {
-        ids: func() -> directory;
-        parent: func() -> option<fresh-id>;
         context: func() -> option<context-id>;
         options: func() -> list<link-option>;
 
@@ -101,8 +81,7 @@ interface construction {
         generated-source: func(text: string) -> source;
 
         /// Parse the entire input as one declaration of the specified kind.
-        /// Bloom allocates the child identity under the current declaration
-        /// and wraps the result, even for calls into the requesting flora.
+        /// Bloom wraps the result, even for calls into the requesting flora.
         /// Preserve a partial result. An unknown target or no match yields
         /// a host error declaration without trying any other kind.
         parse-declaration: func(
@@ -110,8 +89,8 @@ interface construction {
             input: borrow<source>,
         ) -> declaration;
 
-        /// The current declaration is the parent of each result, whether
-        /// called during parsing or later from buds().
+        /// Parsing alone establishes no containment. The caller chooses
+        /// which handles to return from syntax(), properties() and buds().
         /// One handle per paragraph in source order, including errors.
         /// One complete candidate wins over all partial candidates.
         /// Multiple complete candidates yield an ambiguity declaration.
@@ -128,11 +107,9 @@ interface construction {
 /// Each flora implements these resources.
 interface kinds-and-contexts {
     use construction.{bloom-context, context-id, declaration, diagnostic,
-                      fresh-id, property-value, source, syntax-element};
+                      property-value, source, syntax-element};
 
     resource flora-declaration {
-        /// Return a clone of the identity passed to parse-declaration.
-        identity: func() -> fresh-id;
         name: func() -> option<string>;
         contents: func() -> result<string, string>;
 
@@ -169,16 +146,13 @@ interface kinds-and-contexts {
         /// Optional Tree-sitter grammar.json for documentation only.
         grammar: func() -> option<string>;
 
-        /// Bloom allocates a fresh identity for each candidate before entry.
-        /// Its directory entry already has a parent (none at the root).
-        /// Bloom records the optional name after the parser returns.
+        /// Bloom wraps each returned resource, including anonymous declarations.
         /// None means unrecognized. Otherwise return a complete reading
         /// of the entire input or a partial declaration with diagnostics.
         /// All results and their descendants are provisional. Bloom may
         /// drop them without notice. Avoid externally visible side effects.
         parse-declaration: func(
             bloom: borrow<bloom-context>,
-            identity: fresh-id,
             input: borrow<source>,
         ) -> option<flora-declaration>;
     }

@@ -14,7 +14,7 @@ The `wasm.wit` kind makes Bloom itself an interesting subject for specification.
 
 In `struct Character`, the kind is `rust.struct` and the declaration name is `Character`. In a function containing two anonymous `flowchart { … }` declarations, both diagrams have the same kind and enclosing implementation outline. Each diagram still has its own graph node. This is why the declaration resource exposes `name()` as optional and the kind supplies the answer from its syntax.
 
-Bloom supplies the source and an opaque identity before calling each candidate. Fresh identities make eager and lazy children possible without a registration callback. A candidate may be dropped with all its children. The directory records a name when the candidate returns.
+Bloom passes a context and source to each candidate and wraps the result. A candidate may be dropped with all its children. A declaration’s optional name supports lookup. Within a snapshot, resolving the same path twice should reach the same retained declaration. Anonymous declarations can be passed directly by handle.
 
 ### Passing the selected parse to a flora
 
