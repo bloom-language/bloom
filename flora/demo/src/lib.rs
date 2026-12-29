@@ -6,6 +6,18 @@ export_flora!(Vocabulary {
     contexts: vec![],
     kinds: &[
         Definition {
+            name: "bundle",
+            supports: &[("core", "top-level")],
+            parse: bundle,
+            grammar: None,
+        },
+        Definition {
+            name: "item",
+            supports: &[],
+            parse: item,
+            grammar: None,
+        },
+        Definition {
             name: "functions",
             supports: &[("core", "top-level")],
             parse: functions,
@@ -46,9 +58,66 @@ fn functions(p: &mut Parser<'_>) -> Result<(), String> {
                 } else {
                     format!("fn {name}() {{}}")
                 };
-                bloom.parse_declaration(&target, &bloom.generated_source(&text))
+                Child::Wrapped(bloom.parse_declaration(&target, &bloom.generated_source(&text)))
             })
             .collect())
     });
+    Ok(())
+}
+
+// A single name illustrates three independent local occurrences and one
+// existing handle shared between a property and a bud.
+fn bundle(p: &mut Parser<'_>) -> Result<(), String> {
+    p.require("bundle", "keyword")?;
+    let start = p.offset();
+    let name = p.ident("variable")?;
+    let span = Span {
+        start: start as u32,
+        end: (start + name.len()) as u32,
+    };
+    p.instance.syntax.pop();
+    let mut identifier = Instance::new("item", p.input.slice(span)?, name.clone());
+    identifier.name = Some(name.clone());
+    identifier.syntax.push(SyntaxElement::Token(TokenHighlight {
+        range: Span {
+            start: 0,
+            end: name.len() as u32,
+        },
+        capture: "variable".into(),
+    }));
+    p.instance
+        .syntax
+        .push(SyntaxElement::Embedded(identifier.local()));
+    let local = |role: &str| {
+        let mut d = Instance::new("item", p.bloom.generated_source(&name), name.clone());
+        d.name = Some(name.clone());
+        d.properties = json!({"role":role});
+        d
+    };
+    let group = p.bloom.parse_declaration(
+        &VocabularyKind::qualified("demo.functions")?,
+        &p.bloom.generated_source(&format!("functions {name}")),
+    );
+    // Reach the same grandchild through two host calls and through the
+    // group's own buds. This also exercises memoization across the WIT boundary.
+    for key in ["first", "again"] {
+        let function = group.buds()?.pop().ok_or("Expected a generated function")?;
+        p.instance
+            .extra_properties
+            .push((key.into(), Property::Declaration(function)));
+    }
+    p.instance.extra_properties.push((
+        "members".into(),
+        Property::List(vec![
+            Property::Local(local("preview")),
+            Property::Declaration(group.clone()),
+        ]),
+    ));
+    p.instance.children = Buds::mixed(vec![local("summary").local(), Child::Wrapped(group)]);
+    Ok(())
+}
+
+fn item(p: &mut Parser<'_>) -> Result<(), String> {
+    p.instance.name = Some(p.ident("variable")?);
     Ok(())
 }

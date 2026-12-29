@@ -1,5 +1,7 @@
 const samples = {
   "core.intent": "''Load the configuration.''",
+  "demo.bundle": "bundle load",
+  "demo.item": "load",
   "demo.chart": "flowchart { start --> finish }",
   "demo.functions": "functions load, save, reset",
   "core.spec-requirement": "req config {\n    ''Store the configuration.''\n}",

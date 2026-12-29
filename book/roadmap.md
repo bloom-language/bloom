@@ -55,7 +55,7 @@ Complete for local vocabulary discovery and inspection in the working tree. The 
 
 - [x] [Try a typed example](inspection.md#try-an-example) against a selected kind and inspect its syntax tree or recovery nodes.
 - [x] Dispatch source to Wasm parsers and inspect partial results, token captures, properties and shallow diagnostics.
-- [x] Wrap guest declarations in host handles and reuse those handles across properties, syntax and buds.
+- [x] Wrap local declarations on demand and reuse host handles across properties, syntax and buds.
 - [x] Parse each paragraph independently. Follow explicit syntax edges and inspect generated buds in their own source.
 - [x] Run single-file examples through the CLI library in isolated, editable [Rust fixtures](working-on-bloom.md#test-a-single-example) with locally built components.
 - [x] Expose the root list, source, trees and linked vocabulary through a structured interface and the Meta view for standalone files.
@@ -66,6 +66,9 @@ Complete for local vocabulary discovery and inspection in the working tree. The 
 #### Inspect constructed examples {#bloom-explore-construction}
 
 Follow a function’s guest-provided buds to their contents and back to the selected source. Distinguish parse errors from construction failures.
+
+- **Anchor coverage:** [A-host-mediated-children](component.md#A-host-mediated-children) · `mixed-buds`, `local-occurrences`, `shared-wrapped` — Full.
+- **Evidence:** `local_and_wrapped_children_share_one_inspection_graph` inspects the mixed bundle through the CLI. `eager_and_lazy_buds_preserve_identity` compares the cached wrappers and their owning component instances.
 
 - **Anchor coverage:** [A-example-construction](inspection.md#A-example-construction) · `selected-input`, `dispatch`, `expansion`, `parse-origin`, `bud-identity`, `provenance`, `bud-order`, `failures` — Full.
 - **Evidence:** The Wasm test `eager_and_lazy_buds_preserve_identity` and integration fixtures in `tests/examples.rs` check parentage, generated errors, nested origins, syntax-only intents and partial recovery. The browser test reverses bud order while preserving syntax and exercises generated source navigation.

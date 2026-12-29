@@ -3,7 +3,7 @@ use anyhow::{Context, Result};
 use std::{collections::BTreeMap, path::PathBuf, sync::Arc};
 use wasmtime::component::HasSelf;
 mod construction;
-mod properties;
+
 pub use construction::{View, analyze};
 use wasmtime::{
     Engine, Store,
@@ -13,7 +13,6 @@ use wasmtime_wasi::{WasiCtx, WasiCtxView, WasiView};
 
 wasmtime::component::bindgen!({ path: "wit", world: "discovery", imports: { default: trappable }, with: {
     "bloom:flora/construction.source": construction::View,
-    "bloom:flora/construction.property-value": properties::Property,
 } });
 
 struct State {

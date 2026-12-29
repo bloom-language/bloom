@@ -67,6 +67,8 @@ The prototype SDK offers a small cursor for the bundled examples. Consuming the 
 
 ### Retaining a declaration
 
+The prototype SDK accepts `Buds::mixed(vec![item.local(), Child::Wrapped(group)])`. Construct `item` with `Instance::new` using its local kind, source and contents. A lazy builder can return the same combination. Nested inspection properties accept `Property::Local(item)` or `Property::Declaration(handle)`. The SDK transfers owned resources on first use and Bloom caches the result.
+
 A parser returns its own declaration object. Bloom wraps it and the caller can retain or clone the resulting handle. A chart referenced by a property, syntax and a bud is still one chart. A second parse of the same anonymous text produces a separate chart. The parser needs neither a fresh ID nor a construction parent.
 
 > **`A-rust-sdk-construction`**: **Rust parsers receive source and share host handles**
@@ -86,7 +88,7 @@ trait Declaration {
     fn outgoing_links(&self, bloom: &BloomContext) -> Result<Vec<Link>, Error>;
     fn incoming_links(&self, bloom: &BloomContext) -> Result<Vec<Link>, Error>;
     fn criteria(&self) -> Vec<Arc<dyn Criterion>>;
-    fn buds(&self, bloom: &BloomContext) -> Result<Vec<HostDeclaration>, Error>;
+    fn buds(&self, bloom: &BloomContext) -> Result<Vec<Child>, Error>;
     fn validate_incoming_link(
         &self, link: &Link, context: &CheckContext,
     ) -> Result<(), Error>;
@@ -98,7 +100,7 @@ The two link methods contribute edges; they do not return all edges in the assem
 
 The documentation declaration validates whether a source is an acceptable document. That admits the association; the exactly-one-document rule belongs to a criterion so it can consider the complete incoming set. Successful link validation does not establish satisfaction.
 
-`criteria()` exposes the declaration's criterion objects. A criterion can retain shared declaration state and its own host-issued identity. Repeated exposure of the same criterion must not accidentally allocate a new logical identity. `buds()` exposes authored children and generated declarations, retaining optional child address components separately from identities and display names. For a generated child the flora supplies a generated source and the target kind path to Bloom. The host receives the declaration resource as the return value of the selected kind’s `parse-declaration` call.
+`criteria()` exposes the declaration's criterion objects. A criterion can retain shared declaration state and its own host-issued identity. Repeated exposure of the same criterion must not accidentally allocate a new logical identity. `buds()` exposes authored children and generated declarations, retaining optional child address components separately from identities and display names. For a local child the flora can build an instance directly. For a generated child in another flora it supplies source and a target kind to Bloom and receives a wrapped handle.
 
 > **`A-rust-sdk-declaration`**: **Rust declaration operations preserve graph contributions and child objects**
 > Property: The SDK exposes the Rust declaration's name, contents, incoming and outgoing contributions, criteria, and buds through the corresponding WIT operations. It preserves link metadata, child components, and the logical identities of retained objects. Link validation forwards the supplied context and its result without establishing criterion satisfaction.

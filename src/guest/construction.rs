@@ -1,13 +1,17 @@
 //! Each candidate runs in an isolated component instance. Only handles to
 //! selected children cross back into its store. Losing candidates drop here.
+use super::exports::bloom::flora::kinds_and_contexts::{
+    FloraDeclarationChild, PropertyValue, SyntaxElement,
+};
 use super::{Discovery, Runtime, State, bloom::flora::construction::*};
+mod properties;
 use crate::{catalog::Catalog, example, paragraphs};
 use anyhow::{Context, Result, ensure};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet, VecDeque},
     ops::Range,
     sync::{
-        Arc,
+        Arc, Mutex, OnceLock,
         atomic::{AtomicU32, Ordering as MemoryOrder},
     },
 };
@@ -69,11 +73,20 @@ pub(super) struct Frame {
     scope: Scope,
     children: BTreeMap<u32, Live>,
 }
-struct Guest {
+// Local implementations share the exporting store. Only independently
+// dispatched declarations enter that store's import table, so a local
+// wrapper never keeps its own store alive through a reference cycle.
+struct Component {
     store: Store<State>,
     bindings: Discovery,
-    handle: ResourceAny,
+    owner: String,
 }
+struct Guest {
+    component: Arc<Mutex<Component>>,
+    handle: ResourceAny,
+    buds: OnceLock<Result<Vec<Live>, String>>,
+}
+#[derive(Clone)]
 struct Live {
     id: u32,
     input: View,
@@ -82,7 +95,7 @@ struct Live {
     name: Option<String>,
     partial: bool,
     diagnostics: Vec<Diagnostic>,
-    guest: Option<Box<Guest>>,
+    guest: Option<Arc<Guest>>,
     alternatives: Vec<Live>,
 }
 
@@ -271,28 +284,113 @@ impl Scope {
             return Ok(None);
         };
         selected.resource_drop(&mut store)?;
-        let decl = api.flora_declaration();
-        let name = decl.call_name(&mut store, handle)?;
-        let partial = decl.call_partial_parse(&mut store, handle)?;
-        let diagnostics = decl.call_diagnostics(&mut store, handle)?;
+        let component = Arc::new(Mutex::new(Component {
+            store,
+            bindings,
+            owner: owner.into(),
+        }));
+        let live = Guest::wrap(&component, handle, Some((kind, input)))?;
+        Ok(Some(live))
+    }
+}
+
+impl Guest {
+    fn wrap(
+        component: &Arc<Mutex<Component>>,
+        handle: ResourceAny,
+        parsed: Option<(&str, &View)>,
+    ) -> Result<Live> {
+        let mut guard = component.lock().unwrap();
+        let Component {
+            store,
+            bindings,
+            owner,
+        } = &mut *guard;
+        let api = bindings
+            .bloom_flora_kinds_and_contexts()
+            .flora_declaration();
+        let (kind, input, context) = match parsed {
+            Some((kind, input)) => (
+                kind.to_owned(),
+                input.clone(),
+                store
+                    .data()
+                    .frame()?
+                    .scope
+                    .context
+                    .as_ref()
+                    .map(context_name),
+            ),
+            None => {
+                let kind = format!("{owner}.{}", api.call_kind(&mut *store, handle)?);
+                ensure!(
+                    store
+                        .data()
+                        .frame()?
+                        .scope
+                        .session
+                        .catalog
+                        .kinds
+                        .contains_key(&kind),
+                    "Unknown local kind: {kind}"
+                );
+                let source = api.call_input(&mut *store, handle)?;
+                (kind, store.data_mut().table.delete(source)?, None)
+            }
+        };
+        let name = api.call_name(&mut *store, handle)?;
+        let partial = api.call_partial_parse(&mut *store, handle)?;
+        let diagnostics = api.call_diagnostics(&mut *store, handle)?;
         for d in &diagnostics {
             input.slice(range(&d.range))?;
         }
-        Ok(Some(Live {
-            id: self.declaration_key()?,
-            input: input.clone(),
-            kind: Some(kind.into()),
-            context: self.context.as_ref().map(context_name),
+        Ok(Live {
+            id: store.data().frame()?.scope.declaration_key()?,
+            input,
+            kind: Some(kind),
+            context,
             name,
             partial,
             diagnostics,
-            guest: Some(Box::new(Guest {
-                store,
-                bindings,
+            guest: Some(Arc::new(Self {
+                component: component.clone(),
                 handle,
+                buds: OnceLock::new(),
             })),
             alternatives: vec![],
-        }))
+        })
+    }
+
+    fn child(&self, child: FloraDeclarationChild) -> Result<Live> {
+        match child {
+            FloraDeclarationChild::Local(handle) => Self::wrap(&self.component, handle, None),
+            FloraDeclarationChild::Wrapped(handle) => Ok(self
+                .component
+                .lock()
+                .unwrap()
+                .store
+                .data()
+                .child(handle.rep())?
+                .clone()),
+        }
+    }
+
+    fn load_buds(&self) -> Result<Vec<Live>> {
+        let children = {
+            let mut guard = self.component.lock().unwrap();
+            let Component {
+                bindings, store, ..
+            } = &mut *guard;
+            bindings
+                .bloom_flora_kinds_and_contexts()
+                .flora_declaration()
+                .call_buds(store, self.handle, Resource::new_borrow(0))?
+                .map_err(anyhow::Error::msg)?
+        };
+        children
+            .into_iter()
+            .map(|child| self.child(child))
+            .collect()
     }
 }
 
@@ -398,6 +496,13 @@ impl HostBloomContext for State {
     }
 }
 impl HostDeclaration for State {
+    fn buds(
+        &mut self,
+        d: Resource<Declaration>,
+    ) -> Result<Result<Vec<Resource<Declaration>>, String>> {
+        let children = self.child(d.rep())?.buds();
+        Ok(children.map(|list| list.into_iter().map(|d| self.retain(d)).collect()))
+    }
     fn name(&mut self, d: Resource<Declaration>) -> Result<Option<String>> {
         Ok(self.child(d.rep())?.name.clone())
     }
@@ -414,13 +519,7 @@ impl HostDeclaration for State {
         Ok(self.child(d.rep())?.diagnostics.clone())
     }
     fn contents(&mut self, d: Resource<Declaration>) -> Result<Result<String, String>> {
-        self.construction
-            .as_mut()
-            .context("Outside declaration")?
-            .children
-            .get_mut(&d.rep())
-            .context("Unknown child")?
-            .contents()
+        self.child(d.rep())?.contents()
     }
     fn clone(&mut self, d: Resource<Declaration>) -> Result<Resource<Declaration>> {
         Ok(Resource::new_own(d.rep()))
@@ -431,14 +530,26 @@ impl HostDeclaration for State {
 }
 
 impl Live {
-    fn contents(&mut self) -> Result<Result<String, String>> {
-        let Some(g) = self.guest.as_mut() else {
+    fn buds(&self) -> Result<Vec<Live>, String> {
+        let Some(g) = &self.guest else {
+            return Ok(vec![]);
+        };
+        g.buds
+            .get_or_init(|| g.load_buds().map_err(|e| format!("{e:#}")))
+            .clone()
+    }
+    fn contents(&self) -> Result<Result<String, String>> {
+        let Some(g) = &self.guest else {
             return Ok(Ok(String::new()));
         };
-        g.bindings
+        let mut guard = g.component.lock().unwrap();
+        let Component {
+            bindings, store, ..
+        } = &mut *guard;
+        bindings
             .bloom_flora_kinds_and_contexts()
             .flora_declaration()
-            .call_contents(&mut g.store, g.handle)
+            .call_contents(store, g.handle)
     }
 }
 
@@ -471,6 +582,8 @@ pub fn analyze(
     let mut snapshot = Snapshot {
         offset,
         ids: BTreeMap::new(),
+        visited: BTreeSet::new(),
+        references: VecDeque::new(),
         root: range.start,
         parse: example::Parse {
             valid: true,
@@ -478,6 +591,11 @@ pub fn analyze(
         },
     };
     snapshot.visit(root, None, true, true)?;
+    // Visit containment first. A reference from an earlier sibling must
+    // never claim a later bud's parent or suppress its diagnostics.
+    while let Some((child, parent)) = snapshot.references.pop_front() {
+        snapshot.visit(child, Some(parent), false, false)?;
+    }
     Ok((range, snapshot.parse))
 }
 
@@ -485,6 +603,8 @@ pub fn analyze(
 struct Snapshot {
     offset: u32,
     ids: BTreeMap<u32, u32>,
+    visited: BTreeSet<u32>,
+    references: VecDeque<(Live, u32)>,
     root: usize,
     parse: example::Parse,
 }
@@ -496,12 +616,15 @@ impl Snapshot {
     }
     fn visit(
         &mut self,
-        mut live: Live,
+        live: Live,
         parent: Option<u32>,
         logical: bool,
         visible: bool,
     ) -> Result<()> {
         use example::{Diagnostic as Issue, Element, Generated, Record};
+        if !self.visited.insert(live.id) {
+            return Ok(());
+        }
         let identity = self.label(live.id);
         let mut syntax = vec![];
         let mut embedded = vec![];
@@ -510,17 +633,23 @@ impl Snapshot {
         let mut properties = serde_json::json!({});
         let contents = live.contents()?.map_err(anyhow::Error::msg)?;
         let mut children = BTreeMap::new();
-        if let Some(mut g) = live.guest.take() {
-            let api = g
-                .bindings
-                .bloom_flora_kinds_and_contexts()
-                .flora_declaration();
-            let fields = api
-                .call_properties(&mut g.store, g.handle)?
-                .map_err(anyhow::Error::msg)?;
-            let values = g.store.data_mut().fields(fields)?;
+        if let Some(g) = &live.guest {
+            let (fields, elements) = {
+                let mut guard = g.component.lock().unwrap();
+                let Component {
+                    bindings, store, ..
+                } = &mut *guard;
+                let api = bindings
+                    .bloom_flora_kinds_and_contexts()
+                    .flora_declaration();
+                (
+                    api.call_properties(&mut *store, g.handle)?
+                        .map_err(anyhow::Error::msg)?,
+                    api.call_syntax(store, g.handle)?,
+                )
+            };
             let mut last = 0;
-            for element in api.call_syntax(&mut g.store, g.handle)? {
+            for element in elements {
                 let (r, item) = match element {
                     SyntaxElement::Token(t) => {
                         let r = range(&t.range);
@@ -533,12 +662,15 @@ impl Snapshot {
                         (r, token)
                     }
                     SyntaxElement::Embedded(d) => {
-                        let r = live.input.relative(&g.store.data().child(d.rep())?.input)?;
-                        embedded.push(d.rep());
+                        let wrapped = g.child(d)?;
+                        let r = live.input.relative(&wrapped.input)?;
+                        let id = wrapped.id;
+                        embedded.push(id);
+                        children.insert(id, wrapped);
                         let child = Element::Embedded {
                             start: r.start,
                             end: r.end,
-                            embedded: self.label(d.rep()),
+                            embedded: self.label(id),
                         };
                         (r, child)
                     }
@@ -548,18 +680,17 @@ impl Snapshot {
                 syntax.push(item);
             }
             if logical {
-                buds = api
-                    .call_buds(&mut g.store, g.handle, Resource::new_borrow(0))?
-                    .map_err(anyhow::Error::msg)?
-                    .into_iter()
-                    .map(|d| d.rep())
-                    .collect();
+                for child in live.buds().map_err(anyhow::Error::msg)? {
+                    buds.push(child.id);
+                    children.insert(child.id, child);
+                }
             }
-            properties = values.snapshot(|id| {
+            properties = g.fields(fields, &mut |child| {
+                let id = child.id;
                 referenced.push(id);
+                children.insert(id, child);
                 self.label(id)
-            });
-            children = g.store.data_mut().construction.take().unwrap().children;
+            })?;
         }
         let generated = live.input.origin != 0;
         let base = if generated { 0 } else { self.root };
@@ -630,7 +761,7 @@ impl Snapshot {
         // A property alone does not publish a bud or contribute diagnostics.
         for id in referenced {
             if let Some(child) = children.remove(&id) {
-                self.visit(child, Some(identity), false, false)?;
+                self.references.push_back((child, identity));
             }
         }
         for candidate in live.alternatives {
@@ -671,32 +802,52 @@ mod tests {
             depth: 0,
             context: None,
         };
+        let bundle = scope.exact(View::new("bundle load"), "demo.bundle")?;
+        let first = bundle.buds().map_err(anyhow::Error::msg)?;
+        let second = bundle.buds().map_err(anyhow::Error::msg)?;
+        assert_eq!(first.len(), 2);
+        assert_eq!(second.len(), 2);
+        for (a, b) in first.iter().zip(&second) {
+            assert!(Arc::ptr_eq(
+                a.guest.as_ref().unwrap(),
+                b.guest.as_ref().unwrap()
+            ));
+        }
+        let owner = &bundle.guest.as_ref().unwrap().component;
+        assert!(Arc::ptr_eq(
+            owner,
+            &first[0].guest.as_ref().unwrap().component
+        ));
+        assert!(!Arc::ptr_eq(
+            owner,
+            &first[1].guest.as_ref().unwrap().component
+        ));
         for (kind, text, eager) in [
             ("rust.function", "fn f() {\n  flowchart { a --> b }\n}", 1),
             ("demo.functions", "functions f, g", 0),
         ] {
             let live = scope.exact(View::new(text), kind)?;
-            let mut guest = live.guest.context("Missing declaration")?;
-            assert_eq!(guest.store.data().frame()?.children.len(), eager);
-            let api = guest
-                .bindings
-                .bloom_flora_kinds_and_contexts()
-                .flora_declaration();
-            let mut buds = || -> Result<Vec<u32>> {
-                Ok(api
-                    .call_buds(&mut guest.store, guest.handle, Resource::new_borrow(0))?
-                    .map_err(anyhow::Error::msg)?
-                    .into_iter()
-                    .map(|d| d.rep())
-                    .collect())
-            };
-            let first = buds()?;
-            assert_eq!(first, buds()?);
+            let guest = live.guest.as_ref().context("Missing declaration")?;
+            assert!(guest.buds.get().is_none());
+            assert_eq!(
+                guest
+                    .component
+                    .lock()
+                    .unwrap()
+                    .store
+                    .data()
+                    .frame()?
+                    .children
+                    .len(),
+                eager
+            );
+            let first = live.buds().map_err(anyhow::Error::msg)?;
+            let again = live.buds().map_err(anyhow::Error::msg)?;
             assert_eq!(first.len(), if eager == 1 { 1 } else { 2 });
-            assert_eq!(guest.store.data().frame()?.children.len(), first.len());
-            for (i, id) in first.iter().enumerate() {
-                let name = &guest.store.data().child(*id)?.name;
-                assert_eq!(name.as_deref(), (eager == 0).then(|| ["f", "g"][i]));
+            assert_eq!(again.len(), first.len());
+            for (i, (a, b)) in first.iter().zip(&again).enumerate() {
+                assert_eq!(a.id, b.id);
+                assert_eq!(a.name.as_deref(), (eager == 0).then(|| ["f", "g"][i]));
             }
         }
         Ok(())

@@ -33,6 +33,8 @@ async function inspect(browser, paths, changed) {
       "core.spec-requirement": "core/src/requirement.json",
       "rust.function": "rust/src/function.json",
       "demo.functions": null,
+      "demo.bundle": null,
+      "demo.item": null,
       "demo.chart": "demo/src/chart.json",
       "rust.struct": "rust/src/struct.json",
       "mermaid.flowchart": "mermaid/src/flowchart.json",
@@ -71,6 +73,19 @@ async function inspect(browser, paths, changed) {
         await main.getByText("Raw JSON", {exact:true}).click();
         assert.deepEqual(JSON.parse(await main.locator(".grammar pre").innerText()), grammar);
       } else await main.getByText("No grammar supplied", {exact:false}).first().waitFor();
+      await page.getByText("All flora").click();
+    }
+    if (!changed) {
+      await follow("demo.bundle");
+      await main.locator("output.valid").waitFor();
+      await main.locator(".properties").getByRole("button",{name:/demo.item load/}).click();
+      await main.getByText("preview",{exact:true}).waitFor();
+      await main.getByRole("button",{name:"Buds",exact:true}).click();
+      await main.locator(".declarations").getByRole("button",{name:/demo.item load/}).click();
+      await main.getByText("summary",{exact:true}).waitFor();
+      await main.getByRole("button",{name:"Syntax",exact:true}).click();
+      await main.locator('.result > .tree button[title="load"].token').click();
+      assert.equal(await main.locator("#source").evaluate(e=>e.value.slice(e.selectionStart,e.selectionEnd)),"load");
       await page.getByText("All flora").click();
     }
     await follow("rust.function");

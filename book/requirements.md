@@ -84,6 +84,15 @@
 > Reconsider when: File moves or cross-workspace references require an explicit abstraction beyond workspace-relative source paths.
 
 
+> **`D-host-mediated-resources`**: **Let flora return local implementations and existing host handles together**
+> Choice: For a mediated resource `x`, Bloom supplies `x` and the component exports `flora-x`. An outgoing `flora-x-child` is either `local(flora-x)` or `wrapped(x)`. On first traversal Bloom wraps each local occurrence in its owning component, retains existing host handles, and caches the result in order. Other flora see only `x`. Resource ownership follows the Component Model. A flora needs no ID allocation, registration callback or separate handle table.
+> Requirements: `R-flora-vocabulary`; `R-cross-flora-contexts`; `R-workspace-inspection`
+> Rationale: A flora can construct children directly from its own data and reuse children produced by other flora without reparsing or exposing private resources. Returning two local occurrences creates two objects even when they have equal names and contents. To refer to one object repeatedly, return clones of a wrapped handle.
+> Alternatives:
+> - Require every child to pass through a parser. This forces a flora to serialize an object it has already built.
+> - Register guest objects by number and retrieve them later. This duplicates resource lifetime management and introduces an interval in which the host cannot use the object.
+> Reconsider when: A flora needs to share a directly constructed local object across independent edges before it can obtain a wrapped handle.
+
 > **`D-flora-parsing`**: **Let each flora parse its own declarations**
 > Choice: Bloom fixes paragraph boundaries, tries eligible Wasm kinds on the same immutable source and selects a unique complete result. Each kind may decline, recover a partial declaration, or supply a complete declaration. The host wraps the result, preserving its syntax, properties, diagnostics and buds.
 > Requirements: `R-workspace-inspection`; `R-flora-vocabulary`

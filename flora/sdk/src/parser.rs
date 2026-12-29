@@ -11,12 +11,17 @@ pub struct Parser<'a> {
 }
 
 impl<'a> Parser<'a> {
-    pub(crate) fn run(bloom: &'a BloomContext, input: &'a Source, read: Read) -> Option<Instance> {
+    pub(crate) fn run(
+        bloom: &'a BloomContext,
+        input: &'a Source,
+        kind: &str,
+        read: Read,
+    ) -> Option<Instance> {
         let text = input.text();
         let mut p = Self {
             bloom,
             input,
-            instance: Instance::new(text.clone()),
+            instance: Instance::new(kind, input.clone(), text.clone()),
             text,
             pos: 0,
         };
@@ -109,7 +114,7 @@ impl<'a> Parser<'a> {
         for child in &children {
             self.instance
                 .syntax
-                .push(SyntaxElement::Embedded(child.clone()));
+                .push(SyntaxElement::Embedded(Child::Wrapped(child.clone())));
         }
         self.pos = end;
         Ok(children)

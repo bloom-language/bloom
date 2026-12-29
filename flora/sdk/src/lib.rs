@@ -8,8 +8,8 @@ wit_bindgen::generate!({
 pub use exports::bloom::flora::kinds_and_contexts::*;
 
 pub use bloom::flora::construction::{
-    BloomContext, ContextId, Declaration, Diagnostic, PropertyValue, Severity, Source, Span,
-    SyntaxElement, TokenHighlight, VocabularyKind,
+    BloomContext, ContextId, Declaration, Diagnostic, Severity, Source, Span, TokenHighlight,
+    VocabularyKind,
 };
 pub use serde_json::{Value, json};
 
@@ -23,57 +23,70 @@ impl VocabularyKind {
     }
 }
 
-type BuildBuds = dyn Fn(&BloomContext) -> Result<Vec<Declaration>, String>;
+use std::cell::RefCell;
 
-/// The first enumeration (including a failure) is memoized per instance.
+pub type Child = FloraDeclarationChild;
+type BuildBuds = dyn FnOnce(&BloomContext) -> Result<Vec<Child>, String>;
+
+/// Bloom asks once and memoizes the returned wrappers, including failures.
 #[derive(Default)]
-pub struct Buds {
-    cached: std::cell::OnceCell<Result<Vec<Declaration>, String>>,
-    build: Option<Box<BuildBuds>>,
-}
+pub struct Buds(Option<Box<BuildBuds>>);
 impl From<Vec<Declaration>> for Buds {
     fn from(handles: Vec<Declaration>) -> Self {
-        Self {
-            cached: Ok(handles).into(),
-            build: None,
-        }
+        Self::mixed(handles.into_iter().map(Child::Wrapped).collect())
     }
 }
 impl Buds {
-    pub fn lazy(f: impl Fn(&BloomContext) -> Result<Vec<Declaration>, String> + 'static) -> Self {
-        Self {
-            build: Some(Box::new(f)),
-            ..Self::default()
-        }
+    pub fn mixed(children: Vec<Child>) -> Self {
+        Self::lazy(move |_| Ok(children))
+    }
+    pub fn lazy(f: impl FnOnce(&BloomContext) -> Result<Vec<Child>, String> + 'static) -> Self {
+        Self(Some(Box::new(f)))
     }
 }
-/// Use JSON for plain subtrees and handles wherever a declaration occurs.
+
 pub enum Property {
     Data(Value),
     Declaration(Declaration),
+    Local(Instance),
     List(Vec<Property>),
     Object(Vec<(String, Property)>),
 }
 impl Property {
-    fn build(&self) -> Result<PropertyValue, String> {
+    fn build(self) -> PropertyValue {
         match self {
-            Self::Data(value) => PropertyValue::from_json(&value.to_string()),
-            Self::Declaration(d) => Ok(PropertyValue::from_declaration(d)),
-            Self::List(items) => Ok(PropertyValue::sequence(
-                items.iter().map(Self::build).collect::<Result<_, _>>()?,
-            )),
-            Self::Object(fields) => PropertyValue::object(build_fields(fields)?),
+            Self::Data(value) => PropertyValue::Json(value.to_string()),
+            Self::Declaration(d) => PropertyValue::DeclarationRef(Child::Wrapped(d)),
+            Self::Local(d) => PropertyValue::DeclarationRef(d.local()),
+            Self::List(items) => {
+                PropertyValue::Sequence(PropertyList::new(Items(RefCell::new(items))))
+            }
+            Self::Object(fields) => {
+                PropertyValue::Object(PropertyObject::new(Fields(RefCell::new(fields))))
+            }
         }
     }
 }
-fn build_fields(fields: &[(String, Property)]) -> Result<Vec<(String, PropertyValue)>, String> {
-    fields
-        .iter()
-        .map(|(key, value)| Ok((key.clone(), value.build()?)))
-        .collect()
+pub struct Items(RefCell<Vec<Property>>);
+impl GuestPropertyList for Items {
+    fn items(&self) -> Vec<PropertyValue> {
+        self.0.take().into_iter().map(Property::build).collect()
+    }
+}
+pub struct Fields(RefCell<Vec<(String, Property)>>);
+impl GuestPropertyObject for Fields {
+    fn fields(&self) -> Vec<(String, PropertyValue)> {
+        self.0
+            .take()
+            .into_iter()
+            .map(|(key, value)| (key, value.build()))
+            .collect()
+    }
 }
 
 pub struct Instance {
+    kind: String,
+    input: Source,
     pub name: Option<String>,
     pub contents: String,
     pub children: Buds,
@@ -85,8 +98,10 @@ pub struct Instance {
 }
 
 impl Instance {
-    pub fn new(contents: String) -> Self {
+    pub fn new(kind: &str, input: Source, contents: String) -> Self {
         Self {
+            kind: kind.into(),
+            input,
             contents,
             name: None,
             children: Buds::default(),
@@ -97,53 +112,59 @@ impl Instance {
             partial: false,
         }
     }
+
+    pub fn local(self) -> Child {
+        Child::Local(self.export())
+    }
+    fn export(self) -> FloraDeclaration {
+        FloraDeclaration::new(Exported(RefCell::new(self)))
+    }
 }
 
-impl GuestFloraDeclaration for Instance {
+/// Transfer owned resources out of the guest on first demand. The host
+/// retains the results, so no guest handle table or ID protocol is needed.
+pub struct Exported(RefCell<Instance>);
+impl GuestFloraDeclaration for Exported {
+    fn kind(&self) -> String {
+        self.0.borrow().kind.clone()
+    }
+    fn input(&self) -> Source {
+        self.0.borrow().input.clone()
+    }
     fn partial_parse(&self) -> bool {
-        self.partial
+        self.0.borrow().partial
     }
     fn diagnostics(&self) -> Vec<Diagnostic> {
-        self.diagnostics.clone()
+        self.0.borrow().diagnostics.clone()
     }
     fn properties(&self) -> Result<Vec<(String, PropertyValue)>, String> {
+        let mut d = self.0.borrow_mut();
         let mut fields = vec![];
-        for (key, value) in self
-            .properties
-            .as_object()
-            .ok_or("Expected property object")?
-        {
-            fields.push((key.clone(), PropertyValue::from_json(&value.to_string())?));
+        for (key, value) in d.properties.as_object().ok_or("Expected property object")? {
+            fields.push((key.clone(), PropertyValue::Json(value.to_string())));
         }
-        fields.extend(build_fields(&self.extra_properties)?);
+        fields.extend(
+            d.extra_properties
+                .drain(..)
+                .map(|(key, v)| (key, v.build())),
+        );
         Ok(fields)
     }
     fn syntax(&self) -> Vec<SyntaxElement> {
-        self.syntax
-            .iter()
-            .map(|s| match s {
-                SyntaxElement::Token(t) => SyntaxElement::Token(t.clone()),
-                SyntaxElement::Embedded(d) => SyntaxElement::Embedded(d.clone()),
-            })
-            .collect()
+        std::mem::take(&mut self.0.borrow_mut().syntax)
     }
     fn name(&self) -> Option<String> {
-        self.name.clone()
+        self.0.borrow().name.clone()
     }
     fn contents(&self) -> Result<String, String> {
-        Ok(self.contents.clone())
+        Ok(self.0.borrow().contents.clone())
     }
-    fn buds(&self, bloom: &BloomContext) -> Result<Vec<Declaration>, String> {
-        let buds = self
-            .children
-            .cached
-            .get_or_init(|| match &self.children.build {
-                Some(build) => build(bloom),
-                None => Ok(vec![]),
-            });
-        buds.as_ref()
-            .map(|list| list.iter().map(Declaration::clone).collect())
-            .map_err(Clone::clone)
+    fn buds(&self, bloom: &BloomContext) -> Result<Vec<Child>, String> {
+        let build = self.0.borrow_mut().children.0.take();
+        match build {
+            Some(f) => f(bloom),
+            None => Ok(vec![]),
+        }
     }
 }
 
@@ -191,7 +212,7 @@ impl GuestKind for Definition {
             .collect()
     }
     fn parse_declaration(&self, bloom: &BloomContext, input: &Source) -> Option<FloraDeclaration> {
-        Parser::run(bloom, input, self.parse).map(FloraDeclaration::new)
+        Parser::run(bloom, input, self.name, self.parse).map(Instance::export)
     }
     fn grammar(&self) -> Option<String> {
         self.grammar.map(String::from)
@@ -203,7 +224,9 @@ macro_rules! export_flora {
     ($vocabulary:expr) => {
         struct Component;
         impl $crate::Guest for Component {
-            type FloraDeclaration = $crate::Instance;
+            type FloraDeclaration = $crate::Exported;
+            type PropertyList = $crate::Items;
+            type PropertyObject = $crate::Fields;
             type Flora = $crate::Vocabulary;
             type Kind = $crate::Definition;
             fn create() -> $crate::Flora { $crate::Flora::new($vocabulary) }

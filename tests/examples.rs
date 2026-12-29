@@ -7,6 +7,46 @@ use support::BloomFixture;
 const PARSE: [&str; 3] = ["parse", "rust.function", "src/lib.rs"];
 
 #[test]
+fn local_and_wrapped_children_share_one_inspection_graph() -> Result<()> {
+    let result = BloomFixture::new()
+        .flora(["demo", "rust"])
+        .file("bundle.bloom", "bundle load")
+        .run(["parse", "demo.bundle", "bundle.bloom"])?
+        .expect_success()
+        .json()?;
+    let [bundle, summary, group, function] = result["declarations"].as_array().unwrap().as_slice()
+    else {
+        panic!("Expected a summary and a group containing one generated function");
+    };
+    assert_eq!(summary["properties"]["role"], "summary");
+    assert_eq!(group["kind"], "demo.functions");
+    assert_eq!(function["kind"], "rust.function");
+    assert_eq!(function["parent"], group["identity"]);
+    let props = &bundle["properties"];
+    assert_eq!(props["members"][1]["$declaration"], group["identity"]);
+    assert_eq!(props["first"]["$declaration"], function["identity"]);
+    assert_eq!(props["first"], props["again"]);
+    let records = result["records"].as_array().unwrap();
+    assert_eq!(records.len(), 6);
+    let preview = records
+        .iter()
+        .find(|r| r["identity"] == props["members"][0]["$declaration"])
+        .unwrap();
+    let token = records
+        .iter()
+        .find(|r| r["identity"] == bundle["syntax"][1]["embedded"])
+        .unwrap();
+    assert_eq!(preview["properties"]["role"], "preview");
+    assert_eq!(token["start"], 7);
+    assert_eq!(token["end"], 11);
+    assert_eq!(token["syntax"][0]["capture"], "variable");
+    assert_ne!(summary["identity"], preview["identity"]);
+    assert_ne!(token["identity"], summary["identity"]);
+    assert_ne!(token["identity"], preview["identity"]);
+    Ok(())
+}
+
+#[test]
 fn embedded_mermaid() -> Result<()> {
     BloomFixture::new()
         .flora(["core", "rust", "mermaid"])

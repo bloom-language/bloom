@@ -15,8 +15,27 @@ Every flora implements the same WIT world. Bloom supplies the trust-but-verify c
 
 ## Constructing declarations
 
-A declaration returns named `property-value` resources for inspection. Pass an entire plain subtree to `from-json`. Use `from-declaration` for a host handle, then combine values with `sequence` and `object`. Field names are unique within an object. Bloom reserves `$declaration` for references in the [inspection snapshot](inspection.md#inspect-the-constructed-declarations). The host follows each referenced identity once even when several properties, syntax and buds share it.
+> **`A-host-mediated-children`**: **Bloom wraps local children on demand and retains existing handles**
+> Property: Buds, embedded syntax and nested properties accept `flora-declaration-child` values. Bloom wraps a local implementation in its exporting instance without parsing it. A wrapped value keeps its original owner. Bloom obtains each collection once per wrapper and preserves order. A reference adds no containment.
+> Authority: `D-host-mediated-resources`
+> - Criterion `mixed-buds` [test]: Return a directly constructed item and a wrapped group together. Enumerate twice, check both wrappers are reused in order, and read the group's buds through the host handle.
+> - Criterion `local-occurrences` [test]: Give an embedded item, a property and a bud the same name and text. Check that the local occurrences remain distinct and that the embedded token maps to its original source.
+> - Criterion `shared-wrapped` [test]: Reach the same wrapped grandchild twice through properties and once through its group's buds. Check for one record whose logical parent remains the group.
 
+The [general pattern](requirements.md#D-host-mediated-resources) uses `x`, `flora-x` and `flora-x-child`. For declarations the component exports the following variant.
+
+```wit
+variant flora-declaration-child {
+    local(flora-declaration),
+    wrapped(declaration),
+}
+```
+
+The same decision will apply to outline providers. A future `flora-outline-child` can carry a locally constructed outline item or a wrapped subtree supplied by another provider.
+
+For a local child, Bloom obtains the kind and input from the implementation. A direct parse already supplies both. The host calls `buds` on demand and retains the result, including a failure. Readers of the host resource receive ordinary `declaration` handles.
+
+A declaration returns named `property-value` variants. Use `json` for plain data and `declaration-ref` for a local or wrapped child. Guest-owned `property-list` and `property-object` resources nest these values. Field names are unique within an object. Bloom reserves `$declaration` for references in the [inspection snapshot](inspection.md#inspect-the-constructed-declarations). Multiple references to the same wrapped declaration lead to one record.
 
 ### Worked example: a Rust function with a Mermaid flowchart
 
@@ -39,14 +58,14 @@ sequenceDiagram
 
     Note over Rust,Mermaid: Later, during traversal
     Host->>Rust: function.buds(context)
-    Rust-->>Host: List containing a clone of the child handle
+    Rust-->>Host: List containing wrapped(chart handle)
     Host->>Mermaid: Forward child.contents() to the flowchart
     Mermaid-->>Host: Flowchart contents
 ```
 
 1. **Select the child.** Rust slices the function body and asks Bloom to parse it in `#core.code`. Bloom offers the diagram paragraph to eligible kinds.
 2. **Keep the handle.** Bloom calls the selected Mermaid kind's `parse-declaration`. On success, Mermaid returns its own `flora-declaration` for this chart. Bloom retains the resource with its component instance and gives Rust a host-defined `declaration` handle for the pair. The Rust function stores that handle. A kind can decline the paragraph. Bloom supplies an error handle when no kind accepts it.
-3. **Visit the same chart.** Later, the host traverses the function and calls `buds(context)`. The function returns a list with a clone of its stored handle. Calling `contents()` on that handle reaches the original chart in the Mermaid component, which supplies its serialized contents. The chart can be anonymous because the wrapper already identifies both the component and the instance.
+3. **Visit the same chart.** Later, the host traverses the function and calls `buds(context)`. The function returns a list containing `wrapped` with a clone of its stored handle. Calling `contents()` on that handle reaches the original chart in the Mermaid component, which supplies its serialized contents. The chart can be anonymous because the wrapper already identifies both the component and the instance.
 
 #### Where a declaration handle dispatches
 

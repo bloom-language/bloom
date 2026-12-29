@@ -33,33 +33,17 @@ interface construction {
         capture: string,
     }
 
-    /// A declaration chooses which subparses belong to its written syntax.
-    /// Bloom validates ranges and projects each embedded source into the
-    /// enclosing view. Siblings must be disjoint and in source order.
-    /// An embedded declaration must come from a slice of this input. Cycles are invalid.
-    variant syntax-element {
-        token(token-highlight),
-        embedded(declaration),
-    }
-
     record vocabulary-kind { flora: string, kind: list<string> }
     record context-id { flora: string, name: string }
     record option-name { text: string }
     record option-value { text: string }
     record link-option { key: option-name, value: option-value }
 
-    resource property-value {
-        /// Plain data, including whole JSON trees. The key $declaration
-        /// is reserved for host-issued references in inspection snapshots.
-        from-json: static func(text: string) -> result<property-value, string>;
-        from-declaration: static func(item: borrow<declaration>) -> property-value;
-        sequence: static func(items: list<property-value>) -> property-value;
-        object: static func(fields: list<tuple<string, property-value>>) -> result<property-value, string>;
-    }
-
     /// Bloom's handle to a selected flora declaration or a host error.
     /// The same declaration can appear in both syntax and buds.
     resource declaration {
+        /// Repeated enumeration returns handles to the same wrapped children.
+        buds: func() -> result<list<declaration>, string>;
         name: func() -> option<string>;
         /// Absent for a host error with no selected kind.
         kind: func() -> option<vocabulary-kind>;
@@ -107,9 +91,42 @@ interface construction {
 /// Each flora implements these resources.
 interface kinds-and-contexts {
     use construction.{bloom-context, context-id, declaration, diagnostic,
-                      property-value, source, syntax-element};
+                      source, token-highlight};
 
+    /// Each local occurrence transfers a new implementation to Bloom.
+    /// A wrapped occurrence keeps the original host handle and owner.
+    variant flora-declaration-child {
+        local(flora-declaration),
+        wrapped(declaration),
+    }
+
+    /// Embedded inputs must be ordered, disjoint slices of the parent input.
+    variant syntax-element {
+        token(token-highlight),
+        embedded(flora-declaration-child),
+    }
+
+    /// Plain JSON cannot contain the reserved key $declaration.
+    variant property-value {
+        json(string),
+        declaration-ref(flora-declaration-child),
+        sequence(property-list),
+        object(property-object),
+    }
+    resource property-list {
+        items: func() -> list<property-value>;
+    }
+    resource property-object {
+        fields: func() -> list<tuple<string, property-value>>;
+    }
+
+    /// Bloom requests each of syntax, properties and buds at most once
+    /// per wrapper and retains their results for subsequent readers.
     resource flora-declaration {
+        /// For local children Bloom obtains the unqualified kind and input
+        /// from the implementation. A direct parse already supplies both.
+        kind: func() -> string;
+        input: func() -> source;
         name: func() -> option<string>;
         contents: func() -> result<string, string>;
 
@@ -126,8 +143,7 @@ interface kinds-and-contexts {
         properties: func() -> result<list<tuple<string, property-value>>, string>;
 
         /// Logical children may be generated or computed lazily.
-        /// Repeated calls preserve their logical identities.
-        buds: func(bloom: borrow<bloom-context>) -> result<list<declaration>, string>;
+        buds: func(bloom: borrow<bloom-context>) -> result<list<flora-declaration-child>, string>;
     }
 
     record context-option {

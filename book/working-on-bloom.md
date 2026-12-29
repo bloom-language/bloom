@@ -48,6 +48,8 @@ Run the following command from the repository root after building all four compo
 cargo run --locked -- serve --demo
 ```
 
+Open `demo.bundle` and enter `bundle load`. In **Properties**, follow the `demo.item` in Members to see its preview role. In **Buds**, select the item named `load` to see its summary role. In **Syntax**, select the identifier inside the embedded item. These three local items are distinct. The wrapped group in Members is also the second bud. First and Again point to the same generated Rust function under that group.
+
 Open `demo.functions` and enter `functions load, save with charts`. Inspect the generated functions and their embedded charts in **Buds**. Open `rust.function` and change `done` to `finish` in the default sample. Both `demo.chart` and `mermaid.flowchart` now match. Open **Syntax** and select the diagnostic to highlight the paragraph. Restrict it to Mermaid by replacing the paragraph with the following section.
 
 ```text
