@@ -8,4 +8,4 @@ publish = false
 crate-type = ["cdylib"]
 
 [dependencies]
-bloom-sdk = { path = "../sdk" }
+bloom-flora-sdk = { path = "../sdk" }

@@ -57,7 +57,13 @@ Each provider chooses which regions of an item's source it offers for Bloom disc
 
 A provider advertises the file extensions it handles. To delegate a slice, call `bloom-context.outline-source` with a qualified provider and the slice. Each `flora-outline-child` is either `local(flora-outline)` or `wrapped(outline)`. Bloom retains the owning component and caches the children of each wrapper. The provider needs no identity allocator.
 
-Bloom hashes each item's exact source bytes. The provider supplies a versioned fingerprint scheme, a structural fingerprint covering the item and its descendants, and an own fingerprint excluding descendants. This lets a check depend on the enclosing implementation separately from any one method. A change of scheme invalidates comparisons under the old rules. A provider supplies the identity hash used to address anonymous items. Siblings with the same kind and label use one-based ordinals in source order.
+Bloom hashes each item's exact source bytes. The provider supplies a versioned fingerprint scheme, a structural fingerprint covering the item and its descendants, and an own fingerprint excluding descendants. This lets a check depend on the enclosing implementation separately from any one method. A change of scheme invalidates comparisons under the old rules. Bloom derives an anonymous item's address from its provider, kind, scheme and own fingerprint. Providers that omit structural fingerprints use exact source bytes for anonymous identity. Siblings with the same kind and label use one-based ordinals in source order.
+
+### Rust source items
+
+`rust.file` uses the Tree-sitter Rust grammar in the component. A trait implementation has a two-part name with the self type first and the trait second. A method owns its outer doc comments and attributes. Inner doc comments belong to their container. The provider reports a name span, ordered attachments and shallow syntax diagnostics relative to each item's input. Bloom checks these ranges before mapping them to the enclosing file.
+
+The `bloom.rust.structural.v1` scheme hashes the syntax tree with token boundaries and the contents of literals intact. It includes attributes and documentation words, ignores ordinary comments and skips formatting between tokens. The full digest includes the structural fingerprints of child items in order. The own digest omits those children. A provider with different rules identifies its scheme separately.
 
 ## Constructing declarations
 

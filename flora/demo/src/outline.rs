@@ -1,4 +1,4 @@
-use bloom_sdk::*;
+use bloom_flora_sdk::*;
 use pulldown_cmark::{CodeBlockKind, Event, Parser as Markdown, Tag, TagEnd};
 
 /// A minimal provider demonstrating local headings and foreign subtrees.
@@ -109,7 +109,7 @@ pub fn reference(p: &mut Parser<'_>) -> Result<(), String> {
         });
     }
     p.instance.name = Some(path.clone());
-    p.instance.extra_properties.push((
+    p.instance.properties.push((
         "target".into(),
         Property::Outline(OutlineId { path, selector }),
     ));

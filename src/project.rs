@@ -1,6 +1,7 @@
 //! Manifest resolution and component preparation for a single Bloom project.
-use crate::{catalog::Catalog, guest};
+use crate::guest;
 use anyhow::{Context, Result, bail, ensure};
+use bloom_cli_sdk::Catalog;
 use serde::Deserialize;
 use std::{
     collections::BTreeMap,
@@ -213,6 +214,13 @@ fn cargo(manifest: &Path, command: &str, args: &[&str], target: Option<&Path>) -
         .arg("--manifest-path")
         .arg(manifest)
         .args(args);
+    // External projects do not inherit this checkout's Cargo configuration.
+    if std::env::var_os("WASI_SDK_PATH").is_none()
+        && let Some(sdk) = option_env!("BLOOM_WASI_SDK")
+        && Path::new(sdk).is_dir()
+    {
+        cargo.env("WASI_SDK_PATH", sdk);
+    }
     if let Some(target) = target {
         cargo.arg("--target-dir").arg(target);
     }
@@ -238,25 +246,26 @@ fn build(manifest: &Path, id: Option<&str>, target: Option<&Path>) -> Result<Pat
     }
     let output = cargo(manifest, "build", &args, target)?;
     for line in output.split(|b| *b == b'\n').filter(|l| !l.is_empty()) {
-        let msg: serde_json::Value = serde_json::from_slice(line)?;
-        if msg["reason"] != "compiler-artifact"
-            || !match id {
-                Some(id) => msg["package_id"] == id,
-                None => msg["manifest_path"]
-                    .as_str()
-                    .is_some_and(|p| Path::new(p) == manifest),
-            }
-        {
-            continue;
+        #[derive(Deserialize)]
+        struct Message {
+            reason: String,
+            package_id: Option<String>,
+            manifest_path: Option<PathBuf>,
+            #[serde(default)]
+            filenames: Vec<PathBuf>,
         }
-        if let Some(file) = msg["filenames"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(|v| v.as_str())
-            .find(|s| s.ends_with(".wasm"))
+        let msg: Message = serde_json::from_slice(line)?;
+        if msg.reason == "compiler-artifact"
+            && match id {
+                Some(id) => msg.package_id.as_deref() == Some(id),
+                None => msg.manifest_path.as_deref() == Some(manifest),
+            }
+            && let Some(file) = msg
+                .filenames
+                .into_iter()
+                .find(|p| p.extension().is_some_and(|ext| ext == "wasm"))
         {
-            return Ok(file.into());
+            return Ok(file);
         }
     }
     bail!("Expected a Wasm component from {}", manifest.display())
@@ -288,28 +297,45 @@ path = "lib.rs"
     if root.join("Bloom.lock").exists() {
         fs::copy(root.join("Bloom.lock"), dir.path().join("Cargo.lock"))?;
     }
-    let data: serde_json::Value = serde_json::from_slice(&cargo(
+    #[derive(Deserialize)]
+    struct Metadata {
+        resolve: Graph,
+    }
+    #[derive(Deserialize)]
+    struct Graph {
+        root: String,
+        nodes: Vec<Node>,
+    }
+    #[derive(Deserialize)]
+    struct Node {
+        id: String,
+        deps: Vec<Edge>,
+    }
+    #[derive(Deserialize)]
+    struct Edge {
+        name: String,
+        pkg: String,
+    }
+    let data: Metadata = serde_json::from_slice(&cargo(
         &manifest,
         "metadata",
         &["--format-version", "1"],
         None,
     )?)?;
-    let graph = &data["resolve"];
-    let root_node = graph["nodes"]
-        .as_array()
-        .context("Missing Cargo nodes")?
+    let graph = &data.resolve;
+    let root_node = graph
+        .nodes
         .iter()
-        .find(|n| n["id"] == graph["root"])
+        .find(|n| n.id == graph.root)
         .context("Missing Cargo root")?;
     for name in registry.keys() {
         let alias = name.replace('-', "_");
-        let edge = root_node["deps"]
-            .as_array()
-            .context("Missing Cargo dependencies")?
+        let edge = root_node
+            .deps
             .iter()
-            .find(|e| e["name"] == alias)
+            .find(|e| e.name == alias)
             .with_context(|| format!("No resolved dependency for {name}"))?;
-        let id = edge["pkg"].as_str().context("Missing Cargo package ID")?;
+        let id = &edge.pkg;
         let artifact = build(&manifest, Some(id), Some(&target.join("artifacts")))?;
         paths.push((Some(name.clone()), artifact));
     }

@@ -1,12 +1,16 @@
 //! Providers see local slices. File addresses are assigned during attachment.
 use super::*;
 use crate::guest::exports::bloom::flora::kinds_and_contexts::FloraOutlineChild;
-use serde::Serialize;
-use serde_json::{Value, json};
+pub use bloom_cli_sdk::outlines::Index;
+use bloom_cli_sdk::outlines::{self as api, File, Item, Label, Step};
 use sha2::{Digest, Sha256};
 
 pub type Handle = Arc<Node>;
 pub struct Node {
+    name_span: Option<Span>,
+    attachments: Vec<Attachment>,
+    diagnostics: Vec<Diagnostic>,
+    fingerprints: Option<OutlineFingerprints>,
     component: Arc<Mutex<Component>>,
     handle: ResourceAny,
     identity_hash: String,
@@ -69,7 +73,7 @@ impl Node {
         provider: &str,
         handle: ResourceAny,
     ) -> Result<Handle> {
-        let (kind, name, input) = {
+        let (kind, name, input, name_span, attachments, diagnostics, fingerprints) = {
             let mut guard = component.lock().unwrap();
             let Component {
                 bindings, store, ..
@@ -78,17 +82,41 @@ impl Node {
             let kind = api.call_kind(&mut *store, handle)?;
             let name = api.call_name(&mut *store, handle)?;
             let view = api.call_input(&mut *store, handle)?;
-            (kind, name, store.data_mut().table.delete(view)?)
+            (
+                kind,
+                name,
+                store.data_mut().table.delete(view)?,
+                api.call_name_span(&mut *store, handle)?,
+                api.call_attachments(&mut *store, handle)?,
+                api.call_diagnostics(&mut *store, handle)?,
+                api.call_fingerprints(&mut *store, handle)?,
+            )
         };
         ensure!(!kind.is_empty(), "Missing outline kind");
+        for span in name_span
+            .iter()
+            .chain(attachments.iter().map(|a| &a.range))
+            .chain(diagnostics.iter().map(|d| &d.range))
+        {
+            input.slice(span.start as usize..span.end as usize)?;
+        }
         let content_hash = hash(input.read().as_bytes());
         let identity_hash = hash(&serde_json::to_vec(&(
             provider,
             &kind,
             &name,
-            name.is_none().then_some(&content_hash),
+            name.is_none().then(|| {
+                fingerprints
+                    .as_ref()
+                    .map(|f| (f.scheme.as_str(), &f.own))
+                    .unwrap_or(("exact", &content_hash))
+            }),
         ))?);
         Ok(Arc::new(Node {
+            name_span,
+            attachments,
+            diagnostics,
+            fingerprints,
             identity_hash,
             content_hash,
             component,
@@ -146,6 +174,18 @@ impl Node {
 }
 
 impl HostOutline for State {
+    fn name_span(&mut self, h: Resource<Handle>) -> Result<Option<Span>> {
+        Ok(self.table.get(&h)?.name_span)
+    }
+    fn diagnostics(&mut self, h: Resource<Handle>) -> Result<Vec<Diagnostic>> {
+        Ok(self.table.get(&h)?.diagnostics.clone())
+    }
+    fn attachments(&mut self, h: Resource<Handle>) -> Result<Vec<Attachment>> {
+        Ok(self.table.get(&h)?.attachments.clone())
+    }
+    fn fingerprints(&mut self, h: Resource<Handle>) -> Result<Option<OutlineFingerprints>> {
+        Ok(self.table.get(&h)?.fingerprints.clone())
+    }
     fn identity_hash(&mut self, h: Resource<Handle>) -> Result<String> {
         Ok(self.table.get(&h)?.identity_hash.clone())
     }
@@ -181,246 +221,151 @@ impl HostOutline for State {
     }
 }
 
-#[derive(Clone, Serialize, PartialEq, Eq, PartialOrd, Ord)]
-#[serde(rename_all = "lowercase")]
-enum Label {
-    Named(Vec<String>),
-    Hash(String),
-}
-#[derive(Clone, Serialize)]
-struct Step {
-    kind: String,
-    label: Label,
-    ordinal: Option<u32>,
-}
-
-#[derive(Serialize)]
-struct Item {
-    provider: String,
-    kind: String,
-    name: Option<Vec<String>>,
-    selector: Vec<Step>,
-    parent: Option<usize>,
-    start: usize,
-    end: usize,
-    line: usize,
-    content_hash: String,
-    identity_hash: String,
-}
-#[derive(Default, Serialize)]
-struct File {
-    items: Vec<Item>,
-    error: Option<String>,
-}
-#[derive(Default, Serialize)]
-pub struct Index(BTreeMap<String, File>);
-
 fn hash(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
 }
 
-impl File {
-    fn visit(
-        &mut self,
-        node: &Node,
-        parent: Option<usize>,
-        selector: Vec<Step>,
-        lines: &[usize],
-    ) -> Result<()> {
-        let index = self.items.len();
-        let start = node.input.range.start;
-        self.items.push(Item {
-            provider: node.provider.clone(),
-            kind: node.kind.clone(),
-            name: node.name.clone(),
-            parent,
-            selector: selector.clone(),
-            start,
-            end: node.input.range.end,
-            line: 1 + lines.partition_point(|i| *i < start),
-            content_hash: node.content_hash.clone(),
-            identity_hash: node.identity_hash.clone(),
-        });
-        let children = node.children().map_err(anyhow::Error::msg)?;
-        let mut counts = BTreeMap::new();
-        let mut keys = vec![];
-        for child in children {
-            let label = child
-                .name
-                .clone()
-                .map(Label::Named)
-                .unwrap_or_else(|| Label::Hash(child.identity_hash.clone()));
-            let key = (child.kind.clone(), label);
-            *counts.entry(key.clone()).or_insert(0) += 1;
-            keys.push(key);
-        }
-        let mut seen = BTreeMap::new();
-        for (child, key) in children.iter().zip(keys) {
-            let mut path = selector.clone();
-            let n = seen.entry(key.clone()).or_insert(0);
-            *n += 1;
-            let ordinal = (counts[&key] > 1).then_some(*n);
-            path.push(Step {
-                kind: key.0,
-                label: key.1,
-                ordinal,
-            });
-            self.visit(child, Some(index), path, lines)?;
-        }
-        Ok(())
+fn visit(
+    file: &mut File,
+    node: &Node,
+    parent: Option<usize>,
+    selector: Vec<Step>,
+    lines: &[usize],
+) -> Result<()> {
+    let index = file.items.len();
+    let start = node.input.range.start;
+    let absolute = |s: Span| start + s.start as usize..start + s.end as usize;
+    file.items.push(Item {
+        name_span: node.name_span.map(absolute),
+        attachments: node
+            .attachments
+            .iter()
+            .map(|a| {
+                let kind = match a.kind {
+                    AttachmentKind::Comment => api::AttachmentKind::Comment,
+                    AttachmentKind::Annotation => api::AttachmentKind::Annotation,
+                };
+                api::Attachment {
+                    kind,
+                    range: absolute(a.range),
+                }
+            })
+            .collect(),
+        diagnostics: node
+            .diagnostics
+            .iter()
+            .map(|d| {
+                let level = match d.level {
+                    Severity::Error => bloom_cli_sdk::Severity::Error,
+                    Severity::Warning => bloom_cli_sdk::Severity::Warning,
+                    Severity::Info => bloom_cli_sdk::Severity::Info,
+                };
+                api::Diagnostic {
+                    level,
+                    message: d.message.clone(),
+                    range: absolute(d.range),
+                }
+            })
+            .collect(),
+        fingerprints: node.fingerprints.as_ref().map(|f| api::Fingerprints {
+            scheme: f.scheme.clone(),
+            own: f.own.clone(),
+            structural: f.structural.clone(),
+        }),
+        provider: node.provider.clone(),
+        kind: node.kind.clone(),
+        name: node.name.clone(),
+        parent,
+        selector: selector.clone(),
+        start,
+        end: node.input.range.end,
+        line: 1 + lines.partition_point(|i| *i < start),
+        content_hash: node.content_hash.clone(),
+        identity_hash: node.identity_hash.clone(),
+    });
+    let children = node.children().map_err(anyhow::Error::msg)?;
+    let mut counts = BTreeMap::new();
+    let mut keys = vec![];
+    for child in children {
+        let label = child
+            .name
+            .clone()
+            .map(Label::Named)
+            .unwrap_or_else(|| Label::Hash(child.identity_hash.clone()));
+        let key = (child.kind.clone(), label);
+        *counts.entry(key.clone()).or_insert(0) += 1;
+        keys.push(key);
     }
+    let mut seen = BTreeMap::new();
+    for (child, key) in children.iter().zip(keys) {
+        let mut path = selector.clone();
+        let n = seen.entry(key.clone()).or_insert(0);
+        *n += 1;
+        let ordinal = (counts[&key] > 1).then_some(*n);
+        path.push(Step {
+            kind: key.0,
+            label: key.1,
+            ordinal,
+        });
+        visit(file, child, Some(index), path, lines)?;
+    }
+    Ok(())
+}
+pub fn add(
+    index: &mut Index,
+    catalog: Arc<Catalog>,
+    runtime: Arc<Runtime>,
+    path: &str,
+    provider: &str,
+    text: &str,
+) {
+    let session = Arc::new(Session {
+        catalog,
+        runtime,
+        next_source: AtomicU32::new(1),
+        next_declaration: AtomicU32::new(1),
+    });
+    let scope = Scope {
+        session,
+        context: None,
+        depth: 0,
+    };
+    let mut file = File::default();
+    let lines: Vec<_> = text.match_indices('\n').map(|(i, _)| i).collect();
+    if let Err(e) = scope
+        .outline(provider, &View::new(text))
+        .and_then(|root| visit(&mut file, &root, None, vec![], &lines))
+    {
+        file.items.clear();
+        file.error = Some(format!("{e:#}"));
+    }
+    index.files.insert(path.into(), file);
 }
 
-impl Index {
-    pub fn add(
-        &mut self,
-        catalog: Arc<Catalog>,
-        runtime: Arc<Runtime>,
-        path: &str,
-        provider: &str,
-        text: &str,
-    ) {
-        let session = Arc::new(Session {
-            catalog,
-            runtime,
-            next_source: AtomicU32::new(1),
-            next_declaration: AtomicU32::new(1),
-        });
-        let scope = Scope {
-            session,
-            context: None,
-            depth: 0,
-        };
-        let mut file = File::default();
-        let lines: Vec<_> = text.match_indices('\n').map(|(i, _)| i).collect();
-        if let Err(e) = scope
-            .outline(provider, &View::new(text))
-            .and_then(|root| file.visit(&root, None, vec![], &lines))
-        {
-            file.items.clear();
-            file.error = Some(format!("{e:#}"));
-        }
-        self.0.insert(path.into(), file);
-    }
-
-    pub(super) fn reference(&self, id: OutlineId) -> Value {
-        let selector: Vec<_> = id
-            .selector
-            .into_iter()
-            .map(|step| Step {
-                kind: step.kind,
-                ordinal: step.ordinal,
-                label: match step.label {
-                    OutlineLabel::Named(n) => Label::Named(n),
-                    OutlineLabel::Hash(h) => Label::Hash(h),
-                },
-            })
-            .collect();
-        let mut value = json!({"$outline":{"path":id.path,"selector":selector}});
-        match self.resolve(&id.path, &selector) {
-            Ok(target) => value["target"] = json!(target),
-            Err(error) => value["error"] = json!(error.to_string()),
-        }
-        value
-    }
-
-    /// Parse the manifest spelling, then use the same lookup as typed properties.
-    pub fn select(&self, path: &str, mut text: &str) -> Result<usize> {
-        let mut steps = Vec::new();
-        loop {
-            let split = text
-                .find(['[', '@', '/'])
-                .context("Expected an outline label")?;
-            let kind = &text[..split];
-            ensure!(
-                !kind.is_empty() && !kind.contains(['#', ']']),
-                "Invalid outline kind"
-            );
-            let rest = &text[split..];
-            let (label, tail) = if let Some(named) = rest.strip_prefix('[') {
-                let (parts, tail) = named.split_once(']').context("Unclosed outline label")?;
-                let names = parts
-                    .split('/')
-                    .map(|part| {
-                        ensure!(
-                            !part.is_empty() && !part.contains('['),
-                            "Invalid outline name"
-                        );
-                        for (i, _) in part.match_indices('%') {
-                            ensure!(
-                                part.as_bytes()
-                                    .get(i + 1..i + 3)
-                                    .is_some_and(|pair| pair.iter().all(u8::is_ascii_hexdigit)),
-                                "Invalid selector escape"
-                            );
-                        }
-                        Ok(percent_encoding::percent_decode_str(part)
-                            .decode_utf8()?
-                            .into_owned())
-                    })
-                    .collect::<Result<Vec<_>>>()?;
-                (Label::Named(names), tail)
-            } else {
-                let hash = rest
-                    .strip_prefix('@')
-                    .context("Expected a named or anonymous label")?;
-                let end = hash.find(['#', '/']).unwrap_or(hash.len());
-                ensure!(
-                    end > 0 && hash[..end].bytes().all(|b| b.is_ascii_hexdigit()),
-                    "Invalid anonymous label"
-                );
-                (Label::Hash(hash[..end].into()), &hash[end..])
-            };
-            let (suffix, next) = tail
-                .split_once('/')
-                .map_or((tail, None), |(s, n)| (s, Some(n)));
-            let ordinal = if suffix.is_empty() {
-                None
-            } else {
-                let n = suffix
-                    .strip_prefix('#')
-                    .context("Invalid selector suffix")?;
-                ensure!(n.bytes().all(|b| b.is_ascii_digit()), "Invalid ordinal");
-                let n = n.parse::<u32>().context("Invalid ordinal")?;
-                ensure!(n != 0, "Expected a one-based ordinal");
-                Some(n)
-            };
-            steps.push(Step {
-                kind: kind.into(),
-                label,
-                ordinal,
-            });
-            let Some(next) = next else { break };
-            text = next;
-        }
-        self.resolve(path, &steps)
-    }
-
-    fn resolve(&self, path: &str, selector: &[Step]) -> Result<usize> {
-        let file = self
-            .0
-            .get(path)
-            .context("No outline for this workspace path")?;
-        if let Some(error) = &file.error {
-            anyhow::bail!("{error}");
-        }
-        let mut parent = 0;
-        for step in selector {
-            let mut matches = file.items.iter().enumerate().filter(|(_, item)| {
-                item.parent == Some(parent)
-                    && item.selector.last().is_some_and(|s| {
-                        s.kind == step.kind
-                            && s.label == step.label
-                            && (step.ordinal.is_none() || step.ordinal == s.ordinal)
-                    })
-            });
-            let (index, _) = matches.next().context("Outline item not found")?;
-            ensure!(
-                matches.next().is_none(),
-                "Ambiguous outline item, specify an ordinal"
-            );
-            parent = index;
-        }
-        Ok(parent)
+pub(super) fn reference(index: &Index, id: OutlineId) -> api::Reference {
+    let selector: Vec<_> = id
+        .selector
+        .into_iter()
+        .map(|step| Step {
+            kind: step.kind,
+            ordinal: step.ordinal,
+            label: match step.label {
+                OutlineLabel::Named(n) => Label::Named(n),
+                OutlineLabel::Hash(h) => Label::Hash(h),
+            },
+        })
+        .collect();
+    let resolution = match index.resolve(&id.path, &selector) {
+        Ok(target) => api::Resolution::Resolved { target },
+        Err(e) => api::Resolution::Unresolved {
+            error: e.to_string(),
+        },
+    };
+    api::Reference {
+        address: api::Address {
+            path: id.path,
+            selector,
+        },
+        resolution,
     }
 }

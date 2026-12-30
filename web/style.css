@@ -244,3 +244,8 @@ main.reading { width:100%; padding:0 }
   .browser-nav { max-height:32vh }
   aside:has(.browser-nav) { padding:10px }
 }
+.regions { margin-top:16px }
+.regions button { width:100%; display:flex; text-align:left; justify-content:space-between; gap:8px; margin:4px 0; padding:6px; font-size:12px }
+.regions small { white-space:nowrap; font:12px var(--mono) }
+.regions button:hover,.regions button[aria-pressed=true] { background:#def1e9; box-shadow:none; color:var(--green) }
+.reading mark:empty { border-left:2px solid var(--green) }

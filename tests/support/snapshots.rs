@@ -1,29 +1,18 @@
 //! Compact views of the public CLI response. Keep request-local IDs out of
 //! snapshots, but check the links they encode before rendering the tree.
 use super::Output;
+use bloom_cli_sdk::Record;
 use expect_test::Expect;
-use serde::Deserialize;
+use std::sync::Arc;
 use std::{collections::HashSet, fmt::Write};
-
-#[derive(Deserialize)]
-struct Declarations {
-    declarations: Vec<Declaration>,
-}
-
-#[derive(Deserialize)]
-struct Declaration {
-    identity: u32,
-    parent: Option<u32>,
-    kind: String,
-    name: Option<String>,
-    contents: String,
-    buds: Vec<u32>,
-}
 
 impl Output {
     pub fn expect_declarations(&self, expected: Expect) -> &Self {
-        let Declarations { declarations } =
-            serde_json::from_str(&self.stdout).expect("expected CLI declarations");
+        let declarations = if self.inspect {
+            self.workspace().unwrap().declarations
+        } else {
+            self.parse().unwrap().declarations
+        };
         let mut text = String::new();
         let mut seen = HashSet::new();
         let mut pending = Vec::new();
@@ -42,7 +31,7 @@ impl Output {
             };
             let indent = "    ".repeat(depth);
             write!(text, "{indent}{}", decl.kind).unwrap();
-            if let Some(name) = decl.name {
+            if let Some(name) = &decl.name {
                 write!(text, " {name}").unwrap();
             }
             text.push('\n');
@@ -56,7 +45,7 @@ impl Output {
                     }
                 }
             }
-            for bud in decl.buds.into_iter().rev() {
+            for bud in decl.buds.iter().copied().rev() {
                 pending.push((decl.identity, bud, depth + 1));
             }
         }
@@ -66,31 +55,19 @@ impl Output {
     }
 
     pub fn expect_parses(&self, expected: Expect) -> &Self {
-        fn visit(
-            text: &mut String,
-            records: &[serde_json::Value],
-            row: &serde_json::Value,
-            depth: usize,
-        ) {
+        fn visit(text: &mut String, records: &[Arc<Record>], row: &Record, depth: usize) {
             let indent = "    ".repeat(depth);
-            writeln!(
-                text,
-                "{indent}{} {}..{}",
-                row["kind"].as_str().unwrap(),
-                row["start"],
-                row["end"]
-            )
-            .unwrap();
-            for element in row["syntax"].as_array().unwrap() {
-                if let Some(id) = element.get("embedded") {
-                    let child = records.iter().find(|r| r["identity"] == *id).unwrap();
-                    assert_eq!(child["parent"], row["identity"]);
+            writeln!(text, "{indent}{} {}..{}", row.kind, row.start, row.end).unwrap();
+            for element in &row.syntax {
+                if let Some(id) = element.embedded() {
+                    let child = records.iter().find(|r| r.identity == id).unwrap();
+                    assert_eq!(child.parent, Some(row.identity));
                     visit(text, records, child, depth + 1);
                 }
             }
         }
-        let result = self.json().unwrap();
-        let records = result["records"].as_array().unwrap();
+        let result = self.parse().unwrap();
+        let records = &result.records;
         let mut text = String::new();
         visit(&mut text, records, &records[0], 0);
         expected.assert_eq(&text);

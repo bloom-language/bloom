@@ -310,7 +310,14 @@ async function workspaceInspection(browser) {
     assert.match(await main.locator(".outline-source").innerText(),/pub fn load/);
     assert.equal(await main.locator(".outline-meta > code").textContent(),"impl[Config] fn[load]");
     await main.getByText("Hashes and source range").click();
-    assert.ok((await main.locator(".outline-meta").innerText()).includes(api.outlines["storage.rs"].items[2].content_hash));
+    const metadata = await main.locator(".outline-meta").innerText();
+    const methodItem = api.outlines["storage.rs"].items[2];
+    for (const value of [methodItem.content_hash, ...Object.values(methodItem.fingerprints)]) assert.ok(metadata.includes(value));
+    await main.locator(".regions button").filter({hasText:"Name"}).click();
+    assert.equal(await main.locator("mark").textContent(),"load");
+    await main.locator(".outline-items a").filter({hasText:"Config"}).click();
+    await main.locator(".regions button").filter({hasText:"comment"}).click();
+    assert.equal(await main.locator("mark").first().textContent(),"// 🌿");
     await choose("guide.md");
     await main.locator(".outline-items a").filter({hasText:"example"}).click();
     assert.match(await main.locator(".outline-source").innerText(),/fn example/);
@@ -383,7 +390,7 @@ async function test() {
     await workspaceInspection(browser);
     await inspect(browser, ["core","rust","mermaid","demo"].map(component), false);
     // Rebuild disposable guests. Leave both the original sources and host intact.
-    for (const dir of ["wit", "flora/sdk", "flora/rust", "flora/mermaid"]) cpSync(dir, join(temp,dir), {recursive:true});
+    for (const dir of ["wit", "flora/sdk", "flora/rust", "flora/mermaid", "crates/bloom-outline"]) cpSync(dir, join(temp,dir), {recursive:true});
     writeFileSync(join(temp,"Cargo.toml"), '[workspace]\nmembers=["flora/*"]\nresolver="3"\n');
     cpSync("Cargo.lock",join(temp,"Cargo.lock"));
     const edit = (name, transform) => {
@@ -397,7 +404,7 @@ async function test() {
         if p.instance.name.as_deref() == Some("preview") {
             let item = p.bloom.parse_declaration(&VocabularyKind::qualified("rust.struct")?,
                 &p.bloom.generated_source("struct Hidden {"));
-            p.instance.extra_properties.push(("preview".into(), Property::Object(vec![
+            p.instance.properties.push(("preview".into(), Property::Object(vec![
                 ("items".into(), Property::List(vec![Property::Declaration(item)]))
             ])));
         }
@@ -407,7 +414,7 @@ async function test() {
     writeFileSync(guest,read(guest).replace('("core", "code")', '("core", "code"), ("core", "requirement-body")')
       .replace("statement(p, start);", 'statement(p, start); p.instance.contents.insert_str(0,"Guest: ");'));
     execFileSync("cargo", ["build","--offline","--target","wasm32-wasip2","-p","bloom-rust","-p","bloom-mermaid"],
-      { cwd:temp, env:{...process.env,CARGO_TARGET_DIR:join(temp,"target")}, stdio:"inherit" });
+      { cwd:temp, env:{...process.env,WASI_SDK_PATH:process.env.WASI_SDK_PATH || resolve(".bloom-tools/wasi-sdk-35.0"),CARGO_TARGET_DIR:join(temp,"target")}, stdio:"inherit" });
     await inspect(browser, [join(wasm(join(temp,"target")),"bloom_rust.wasm"),
       join(wasm(join(temp,"target")),"bloom_mermaid.wasm"), component("core"),component("demo")], true);
     console.log("Vocabulary, browser navigation and component replacement passed.");

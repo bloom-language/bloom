@@ -30,16 +30,18 @@ pub fn build(names: &[&str]) -> Result<Vec<PathBuf>> {
         .split(|b| *b == b'\n')
         .filter(|l| !l.is_empty())
     {
-        let message: serde_json::Value = serde_json::from_slice(line)?;
-        if let Some(files) = message["filenames"].as_array() {
-            paths.extend(
-                files
-                    .iter()
-                    .filter_map(|f| f.as_str())
-                    .filter(|f| f.ends_with(".wasm"))
-                    .map(PathBuf::from),
-            );
+        #[derive(serde::Deserialize)]
+        struct Message {
+            #[serde(default)]
+            filenames: Vec<PathBuf>,
         }
+        let message: Message = serde_json::from_slice(line)?;
+        paths.extend(
+            message
+                .filenames
+                .into_iter()
+                .filter(|p| p.extension().is_some_and(|ext| ext == "wasm")),
+        );
     }
     names
         .iter()

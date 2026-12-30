@@ -77,7 +77,8 @@ impl Workspace {
     }
 
     pub fn run(&self, args: impl IntoIterator<Item = impl Into<OsString>>) -> Result<Output> {
-        let args = args.into_iter().map(Into::into).collect();
+        let args: Vec<OsString> = args.into_iter().map(Into::into).collect();
+        let inspect = args.first().is_some_and(|s| s == "inspect");
         let mut stdout = Vec::new();
         let mut stderr = Vec::new();
         let status = bloom::Invocation {
@@ -86,6 +87,7 @@ impl Workspace {
         }
         .run(&mut stdout, &mut stderr)?;
         Ok(Output {
+            inspect,
             status,
             stdout: String::from_utf8(stdout)?,
             stderr: String::from_utf8(stderr)?,
@@ -95,6 +97,7 @@ impl Workspace {
 
 #[derive(Debug)]
 pub struct Output {
+    inspect: bool,
     status: ExitCode,
     stdout: String,
     stderr: String,
@@ -117,7 +120,10 @@ impl Output {
         expected.assert_eq(&self.stderr);
         self
     }
-    pub fn json(&self) -> Result<serde_json::Value> {
+    pub fn workspace(&self) -> Result<bloom_cli_sdk::Inspection> {
+        Ok(serde_json::from_str(&self.stdout)?)
+    }
+    pub fn parse(&self) -> Result<bloom_cli_sdk::Parse> {
         Ok(serde_json::from_str(&self.stdout)?)
     }
 }

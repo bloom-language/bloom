@@ -1,5 +1,5 @@
 //! Opt-in fixtures for ambiguous paragraphs and lazy expansion.
-use bloom_sdk::*;
+use bloom_flora_sdk::*;
 
 export_flora!(Vocabulary {
     name: "demo",
@@ -58,7 +58,13 @@ fn functions(p: &mut Parser<'_>) -> Result<(), String> {
         names.push(p.ident("function")?);
     }
     let charts = p.eat("with charts", "keyword");
-    p.instance.properties = json!({"functions":names,"charts":charts});
+    p.instance.properties = vec![
+        (
+            "functions".into(),
+            Property::List(names.iter().cloned().map(Property::Text).collect()),
+        ),
+        ("charts".into(), Property::Bool(charts)),
+    ];
     p.instance.children = Buds::lazy(move |bloom| {
         let target = VocabularyKind::qualified("rust.function")?;
         Ok(names
@@ -102,7 +108,7 @@ fn bundle(p: &mut Parser<'_>) -> Result<(), String> {
     let local = |role: &str| {
         let mut d = Instance::new("item", p.bloom.generated_source(&name), name.clone());
         d.name = Some(name.clone());
-        d.properties = json!({"role":role});
+        d.properties = vec![("role".into(), Property::Text(role.into()))];
         d
     };
     let group = p.bloom.parse_declaration(
@@ -114,10 +120,10 @@ fn bundle(p: &mut Parser<'_>) -> Result<(), String> {
     for key in ["first", "again"] {
         let function = group.buds()?.pop().ok_or("Expected a generated function")?;
         p.instance
-            .extra_properties
+            .properties
             .push((key.into(), Property::Declaration(function)));
     }
-    p.instance.extra_properties.push((
+    p.instance.properties.push((
         "members".into(),
         Property::List(vec![
             Property::Local(local("preview")),

@@ -401,8 +401,22 @@ interface inspection {
     }
 
     record outline-provider-id { flora: string, provider: string }
+    record outline-fingerprints {
+        scheme: string,
+        %own: string,
+        structural: string,
+    }
+    enum attachment-kind { comment, annotation }
+    record attachment { kind: attachment-kind, range: span }
+
     /// A subtree has no file address until attached to a workspace tree.
     resource outline {
+        /// All ranges are local to input(). Diagnostics exclude children.
+        name-span: func() -> option<span>;
+        attachments: func() -> list<attachment>;
+        diagnostics: func() -> list<diagnostic>;
+        /// Absent when the provider offers only exact source inspection.
+        fingerprints: func() -> option<outline-fingerprints>;
         identity-hash: func() -> string;
         content-hash: func() -> string;
         kind: func() -> string;
@@ -625,7 +639,7 @@ interface verification {
 
 /// The contexts and kinds a flora makes available to Bloom.
 interface kinds-and-contexts {
-    use inspection.{bloom-context, flora-name, context-id, context-name, source, outline};
+    use inspection.{bloom-context, flora-name, context-id, context-name, source, outline, span, diagnostic, attachment, outline-fingerprints};
     use declarations.{flora-declaration};
     use directory.{directory};
     use graph.{node-id, link-option, option-name, natural-language};
@@ -636,6 +650,12 @@ interface kinds-and-contexts {
     }
 
     resource flora-outline {
+        /// All ranges are local to input(). Diagnostics exclude children.
+        name-span: func() -> option<span>;
+        attachments: func() -> list<attachment>;
+        diagnostics: func() -> list<diagnostic>;
+        /// Absent when the provider offers only exact source inspection.
+        fingerprints: func() -> option<outline-fingerprints>;
         kind: func() -> string;
         name: func() -> option<list<string>>;
         input: func() -> source;

@@ -4,10 +4,17 @@ Start with [What is a Bloom program?](program.md) for the core design and [Speci
 
 ## Try a project
 
-Use a trusted project. Preparing flora runs Cargo, including build scripts. Install the Wasm target. From the repository root:
+Use a trusted project. Preparing flora runs Cargo, including build scripts. The Rust outline provider compiles Tree-sitter and its C grammar into the guest.
+
+`cargo xtask setup` prepares the Rust target `wasm32-wasip2` and the WASI SDK. A native build of the Bloom host runs the same setup automatically. Run the task explicitly before building Wasm components directly from a fresh checkout. Cargo builds the C dependencies before it runs a flora's build script.
+
+The first setup uses `rustup` for a missing Rust target, and `curl` and `tar` for [WASI SDK 35](https://github.com/WebAssembly/wasi-sdk/releases/tag/wasi-sdk-35). It verifies the archive's SHA-256 digest before unpacking it. The SDK lives under `.bloom-tools/wasi-sdk-35.0` in the checkout and survives `cargo clean`. To supply an existing SDK, export `WASI_SDK_PATH` pointing to its root before running Cargo.
+
+Set `CARGO_NET_OFFLINE=true` to require existing tools and cached dependencies. To build just the native host without preparing the guest toolchain, use `BLOOM_SKIP_SETUP=1 cargo build --locked`. The host can serve prebuilt components without the SDK.
+
+From the repository root:
 
 ```sh
-rustup target add wasm32-wasip2
 cargo build --locked
 cd examples/workspace
 ../../target/debug/bloom inspect
@@ -16,14 +23,14 @@ cd examples/workspace
 
 The example selects local Rust, Mermaid and Demo packages alongside implicit core. The configured start page selects `Config::load` in `spec/storage.rs`. Switch the sidebar to **Declarations**, filter for `load`, open the declaration and select its flowchart. The anonymous chart at the end of `spec/storage.bloom` has an explicit Mermaid selector. Remove the fences and rerun `inspect` to see the ambiguity with Demo. Restart the server after edits.
 
-`build`, `inspect`, `parse` and `serve` prepare flora from the nearest enclosing `Bloom.toml`. Core builds from this checkout. `inspect` prints the snapshot and returns a failing status when there are diagnostics. Review the [configuration syntax](configuration-and-build.md) and [implementation scope](roadmap.md#bloom-sources). The sample uses local paths and requires no published flora. Registry versions use Cargo and a project-local `Bloom.lock`.
+`build`, `inspect`, `parse` and `serve` prepare flora from the nearest enclosing `Bloom.toml`. Core builds from this checkout. `inspect` prints the snapshot and returns a failing status for invalid declarations. Outline diagnostics stay with their items and are available even if a file contains no declarations. Review the [configuration syntax](configuration-and-build.md) and [implementation scope](roadmap.md#bloom-sources). The sample uses local paths and requires no published flora. Registry versions use Cargo and a project-local `Bloom.lock`.
 
 ## Run the vocabulary browser
 
 From the repository root, build the three sample components and optional demo and start the host.
 
 ```sh
-rustup target add wasm32-wasip2
+cargo xtask setup
 cargo build --locked --target wasm32-wasip2 -p bloom-core -p bloom-rust -p bloom-mermaid -p bloom-demo
 cargo run --locked -- serve
 ```
@@ -62,7 +69,9 @@ Open `demo.functions` and enter `functions load, save with charts`. Inspect the 
 
 Use Rust integration tests as the primary way to review implementation progress. At the start of each milestone, draft integration tests for review before implementing the behavior. Show what an author writes, the command they run, and the result they should see. Revisit those same tests when assessing the milestone. When reporting progress, link the relevant tests, show the key inputs and assertions, and say what passed and what remains untested. Supplement these examples with focused checks for properties the CLI cannot demonstrate, such as parser provenance or browser navigation.
 
-Use `.expect_declarations(...)` to show the declaration hierarchy in bud order. The helper checks identities and parent links and shows leaf contents with a `|` prefix. Use `.expect_parses(...)` to show each syntax declaration and its half-open byte range within its origin. Keep direct `.json()?` assertions for details those views omit, such as generated source identities and diagnostic candidates.
+Use `.expect_declarations(...)` to show the declaration hierarchy in bud order. The helper checks identities and parent links and shows leaf contents with a `|` prefix. Use `.expect_parses(...)` to show each syntax declaration and its half-open byte range within its origin. Use `.workspace()?` for `bloom inspect` and `.parse()?` for `bloom parse` to check details such as generated source identities and diagnostic candidates. Both helpers deserialize the actual command output into the [shared inspection model](inspection.md#inspect-project-sources).
+
+Use `bloom-cli-sdk` for Rust clients of Bloom. The CLI and Meta construct its `Inspection`, `Parse` and `Catalog` types directly. Keep JSON at the Serde boundary. Use `bloom-flora-sdk` inside a Wasm component to implement a flora.
 
 ### Test a single example
 

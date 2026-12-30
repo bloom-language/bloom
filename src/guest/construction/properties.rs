@@ -1,18 +1,19 @@
 //! Only typed WIT values can introduce declaration or outline references.
 use super::{Component, Guest, Live, PropertyValue};
 use anyhow::{Result, ensure};
-use serde_json::{Map, Value, json};
+use bloom_cli_sdk::{DeclarationId, Properties, Property};
 
 const REFERENCE: &str = "$declaration";
 
-fn plain(value: &Value) -> bool {
+fn plain(value: &Property) -> bool {
     match value {
-        Value::Array(items) => items.iter().all(plain),
-        Value::Object(fields) => {
+        Property::List(items) => items.iter().all(plain),
+        Property::Object(fields) => {
             !fields.contains_key(REFERENCE)
                 && !fields.contains_key("$outline")
                 && fields.values().all(plain)
         }
+        Property::Declaration { .. } | Property::Outline(_) => false,
         _ => true,
     }
 }
@@ -22,9 +23,9 @@ impl Guest {
         &self,
         fields: Vec<(String, PropertyValue)>,
         outlines: &super::outlines::Index,
-        label: &mut impl FnMut(Live) -> u32,
-    ) -> Result<Value> {
-        let mut object = Map::new();
+        label: &mut impl FnMut(Live) -> DeclarationId,
+    ) -> Result<Properties> {
+        let mut object = Properties::new();
         for (key, value) in fields {
             ensure!(
                 key != REFERENCE && key != "$outline" && !object.contains_key(&key),
@@ -32,15 +33,15 @@ impl Guest {
             );
             object.insert(key, self.value(value, outlines, label)?);
         }
-        Ok(Value::Object(object))
+        Ok(object)
     }
 
     fn value(
         &self,
         value: PropertyValue,
         outlines: &super::outlines::Index,
-        label: &mut impl FnMut(Live) -> u32,
-    ) -> Result<Value> {
+        label: &mut impl FnMut(Live) -> DeclarationId,
+    ) -> Result<Property> {
         Ok(match value {
             PropertyValue::Json(text) => {
                 let data = serde_json::from_str(&text)?;
@@ -50,8 +51,12 @@ impl Guest {
                 );
                 data
             }
-            PropertyValue::OutlineRef(id) => outlines.reference(id),
-            PropertyValue::DeclarationRef(d) => json!({(REFERENCE):label(self.child(d)?)}),
+            PropertyValue::OutlineRef(id) => {
+                Property::Outline(super::outlines::reference(outlines, id))
+            }
+            PropertyValue::DeclarationRef(d) => Property::Declaration {
+                id: label(self.child(d)?),
+            },
             PropertyValue::Sequence(handle) => {
                 let items = {
                     let mut guard = self.component.lock().unwrap();
@@ -65,7 +70,7 @@ impl Guest {
                     handle.resource_drop(store)?;
                     items
                 };
-                Value::Array(
+                Property::List(
                     items
                         .into_iter()
                         .map(|item| self.value(item, outlines, label))
@@ -85,7 +90,7 @@ impl Guest {
                     handle.resource_drop(store)?;
                     fields
                 };
-                self.fields(fields, outlines, label)?
+                Property::Object(self.fields(fields, outlines, label)?)
             }
         })
     }
@@ -96,8 +101,14 @@ mod tests {
     use super::*;
     #[test]
     fn plain_json_cannot_invent_a_declaration_handle() {
-        assert!(!plain(&json!({"body":[{"$declaration":1}]})));
-        assert!(!plain(&json!({"nested":[{"$outline":"fake"}]})));
-        assert!(plain(&json!({"body":["$declaration",1]})));
+        assert!(!plain(
+            &serde_json::from_str(r#"{"body":[{"$declaration":1}]}"#).unwrap()
+        ));
+        assert!(!plain(
+            &serde_json::from_str(r#"{"nested":[{"$outline":"fake"}]}"#).unwrap()
+        ));
+        assert!(plain(
+            &serde_json::from_str(r#"{"body":["$declaration",1]}"#).unwrap()
+        ));
     }
 }

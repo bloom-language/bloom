@@ -1,5 +1,7 @@
 # Writing flora with the Rust SDK
 
+Use `bloom-flora-sdk` to author a flora and `bloom-cli-sdk` to consume [inspection results](../inspection.md#inspect-project-sources).
+
 A Rust flora is a collection of ordinary Rust types implementing SDK traits. The author defines vocabulary, constructs declarations, and writes criteria and presentations. The SDK handles generated bindings, exported resources, and calls to host services. Authors do not implement generated WebAssembly resource interfaces or maintain resource tables themselves.
 
 This chapter proposes the Rust surface corresponding to the [WIT operations](../component.md#wit-draft). The trait and helper spellings below are a design draft; snippets show selected methods rather than a complete crate. The intended behavior is specified by the anchors beside them. SDK implementation status belongs in the [roadmap](../roadmap.md#further-work).

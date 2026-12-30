@@ -1,4 +1,4 @@
-use bloom_sdk::*;
+use bloom_flora_sdk::*;
 
 export_flora!(Vocabulary {
     name: "core",
@@ -48,14 +48,15 @@ fn intent(p: &mut Parser<'_>) -> Result<(), String> {
         p.take(end, "string");
     }
     p.require(&quote, "punctuation.delimiter")?;
-    p.instance.properties = json!({"text":body});
+    p.instance.properties = vec![("text".into(), Property::Text(body.clone()))];
     p.instance.contents = body;
     Ok(())
 }
 
 fn requirement(p: &mut Parser<'_>) -> Result<(), String> {
     p.require("req", "keyword")?;
-    p.instance.name = Some(p.ident("type")?);
+    let name = p.ident("type")?;
+    p.instance.name = Some(name.clone());
     let mut intents = vec![];
     let mut buds = vec![];
     for child in p.body("core.requirement-body")? {
@@ -69,7 +70,13 @@ fn requirement(p: &mut Parser<'_>) -> Result<(), String> {
         }
     }
     p.instance.contents = intents.join("\n\n");
-    p.instance.properties = json!({"name":p.instance.name,"intents":intents});
+    p.instance.properties = vec![
+        ("name".into(), Property::Text(name)),
+        (
+            "intents".into(),
+            Property::List(intents.iter().cloned().map(Property::Text).collect()),
+        ),
+    ];
     p.instance.children = buds.into();
     p.punct("}")?;
     if intents.is_empty() {

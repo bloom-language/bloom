@@ -1,5 +1,5 @@
 [workspace]
-members = ["flora/*"]
+members = ["crates/bloom-cli-sdk", "crates/bloom-outline", "flora/*", "xtask"]
 resolver = "3"
 
 [package]
@@ -21,7 +21,7 @@ tokio = { version = "1", features = ["macros", "rt-multi-thread", "net"] }
 toml = "1.2.3"
 wasmtime = { version = "39", default-features = false, features = ["component-model", "cranelift", "runtime", "std"] }
 wasmtime-wasi = { version = "39", default-features = false, features = ["p2"] }
-percent-encoding = "2"
+bloom-cli-sdk = { version = "0.1.0", path = "crates/bloom-cli-sdk" }
 
 [profile.dev]
 debug = 0
@@ -29,3 +29,6 @@ debug = 0
 [dev-dependencies]
 expect-test = "1.5.1"
 unindent = "0.2.5"
+
+[build-dependencies]
+xtask = { version = "0.1.0", path = "xtask" }

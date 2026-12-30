@@ -1,0 +1,5 @@
+[alias]
+xtask = "run --locked --quiet --package xtask --"
+
+[env]
+WASI_SDK_PATH = { value = ".bloom-tools/wasi-sdk-35.0", relative = true }

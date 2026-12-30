@@ -8,9 +8,9 @@ Meta starts with the workspace root `/` selected unless the project specifies a 
 
 | **Workspace** · Declarations · Project | Contents · `spec/storage.rs` | Outline |
 |---|---|---|
-| ▾ spec | `7    pub fn load(path: String) -> Self {` | `struct[Config]` |
-|    guide.md | `8        Self { path }` | `impl[Config]` |
-|    **storage.rs** | `9    }` | ↳ **`fn[load]`** |
+| ▾ spec | `9    pub fn load(path: String) -> Self {` | `struct[Config]` |
+|    guide.md | `10       Self { path }` | `impl[Config]` |
+|    **storage.rs** | `11   }` | ↳ **`fn[load]`** |
 
 **Workspace** lists files and folders. **Declarations** offers search and filters across authored roots. **Project** starts with the loaded flora and leads to their kinds, contexts and outline providers.
 
@@ -74,6 +74,12 @@ For example, follow the [target property](#follow-a-property-into-source) to `Co
 > - Criterion `vocabulary` [test]: Without any source files, compare the loaded flora and their vocabulary through both interfaces. Follow kind, context and reverse links and compare qualified destinations, grammars, supported contexts and options.
 > - Criterion `instances` [test]: Follow declaration-to-kind and kind-to-instances links through both interfaces. Compare qualified destinations and instance sets, including an unused kind.
 
+> **`A-inspection-sdk`**: **Rust clients and Bloom share the inspection model**
+> Property: Bloom constructs the public `bloom-cli-sdk` types for CLI and Meta responses. Rust clients deserialize those same types with Serde. Flora-defined fields retain presentation order in maps of recursive property values. Declaration and outline references are distinct variants.
+> Authority: `R-inspection-parity`
+> - Criterion `properties` [test]: Deserialize a function from CLI output. Check field order and typed parameters. Follow references in its body to the same records as embedded syntax and logical buds.
+> - Criterion `outlines` [test]: Deserialize a workspace. Follow an outline property and resolve its selector independently. Compare the selected source range and check that an ambiguous selector reports a resolution error.
+
 ## Inspect project sources
 
 Run `bloom inspect` for JSON or open `bloom serve` and select **Declarations**. The browser reads the same snapshot at `/api/workspace`. Each root gives its file, one-based line, half-open UTF-8 byte range, and the index and count of its entries in the declaration list. The first entry is the root, followed by its buds in traversal order. Tree rows are local to the root. Follow its kind and select **View instances** to return to a filtered root list.
@@ -97,6 +103,8 @@ outline spec/storage.rs impl[Config] fn[load]
 ```
 
 The property carries a workspace-relative path and two selector steps. Bloom finds the `Config` implementation, then its `load` method. The middle column highlights the method in the complete file. The outline column shows the selector and hashes. Open `spec/guide.md` in **Workspace** to see `demo.markdown` delegate a Rust fence to `rust.file`.
+
+In **Source ranges**, select **Name**, **comment** and **annotation** in turn. The highlights move from `load` to its documentation and then to `#[must_use]`. The same controls locate diagnostics in a recovered outline. **Hashes and source range** shows the exact source hash, selector identity and any structural fingerprints supplied by the provider. The snapshot reports these ranges as half-open UTF-8 byte offsets from the start of the file, including for embedded items.
 
 A path alone selects the file. Use `fn[run]#2` for the second of two matching siblings or `field[#HASH]` with the displayed identity hash for an unnamed field. Missing or ambiguous targets leave an explanation beside the property. Inspect the same result in `bloom inspect` under `outlines` and the property's `$outline` field. The numeric target indexes the file's items only within that snapshot.
 

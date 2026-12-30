@@ -4,6 +4,8 @@ pub struct Config {
 }
 
 impl Config {
+    /// Load the configuration at the given path.
+    #[must_use]
     pub fn load(path: String) -> Self {
         Self { path }
     }

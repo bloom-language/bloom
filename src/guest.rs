@@ -1,5 +1,5 @@
-use crate::catalog::{Catalog, ContextInfo, Kind, OptionInfo};
 use anyhow::{Context, Result};
+use bloom_cli_sdk::{Catalog, ContextInfo, Kind, OptionInfo};
 use std::{collections::BTreeMap, path::PathBuf, sync::Arc};
 use wasmtime::component::HasSelf;
 mod construction;
@@ -129,8 +129,7 @@ fn load(
             .call_grammar(&mut store, handle)?
             .map(|raw| serde_json::from_str(&raw))
             .transpose()
-            .with_context(|| format!("Invalid grammar JSON for {owner}.{name}"))?
-            .unwrap_or_default();
+            .with_context(|| format!("Invalid grammar JSON for {owner}.{name}"))?;
         handle.resource_drop(&mut store)?;
         catalog.add_kind(
             &owner,

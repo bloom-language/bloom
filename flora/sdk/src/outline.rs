@@ -20,8 +20,12 @@ impl GuestOutlineProvider for Provider {
 }
 
 pub struct OutlineNode {
+    pub name_span: Option<Span>,
+    pub attachments: Vec<Attachment>,
+    pub diagnostics: Vec<Diagnostic>,
+    pub fingerprints: Option<OutlineFingerprints>,
     kind: String,
-    name: Option<Vec<String>>,
+    pub name: Option<Vec<String>>,
     input: Source,
     children: RefCell<Vec<FloraOutlineChild>>,
 }
@@ -29,6 +33,10 @@ pub struct OutlineNode {
 impl OutlineNode {
     pub fn new(kind: &str, name: Option<String>, input: Source) -> Self {
         Self {
+            name_span: None,
+            attachments: vec![],
+            diagnostics: vec![],
+            fingerprints: None,
             kind: kind.into(),
             name: name.map(|s| vec![s]),
             input,
@@ -48,6 +56,18 @@ impl OutlineNode {
 }
 
 impl GuestFloraOutline for OutlineNode {
+    fn name_span(&self) -> Option<Span> {
+        self.name_span
+    }
+    fn attachments(&self) -> Vec<Attachment> {
+        self.attachments.clone()
+    }
+    fn diagnostics(&self) -> Vec<Diagnostic> {
+        self.diagnostics.clone()
+    }
+    fn fingerprints(&self) -> Option<OutlineFingerprints> {
+        self.fingerprints.clone()
+    }
     fn kind(&self) -> String {
         self.kind.clone()
     }

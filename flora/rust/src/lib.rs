@@ -1,4 +1,4 @@
-use bloom_sdk::*;
+use bloom_flora_sdk::*;
 
 export_flora!(Vocabulary {
     name: "rust",
@@ -28,29 +28,38 @@ fn function(p: &mut Parser<'_>) -> Result<(), String> {
     p.require("fn", "keyword")?;
     let name = p.ident("function")?;
     p.instance.name = Some(name.clone());
-    p.instance.properties = json!({"name":name,"public":public,"parameters":[]});
-    p.punct("(")?;
-    if !p.eat(")", "punctuation.bracket") {
-        loop {
-            let param = p.ident("variable.parameter")?;
-            p.require(":", "punctuation.delimiter")?;
-            let ty = p.ident("type")?;
-            p.instance.properties["parameters"]
-                .as_array_mut()
-                .unwrap()
-                .push(json!({"name":param,"type":ty}));
-            if !p.eat(",", "punctuation.delimiter") {
-                break;
+    p.instance.properties = vec![
+        ("name".into(), Property::Text(name)),
+        ("public".into(), Property::Bool(public)),
+    ];
+    p.list_property("parameters", |p, parameters| {
+        p.punct("(")?;
+        if !p.eat(")", "punctuation.bracket") {
+            loop {
+                let param = p.ident("variable.parameter")?;
+                p.require(":", "punctuation.delimiter")?;
+                let ty = p.ident("type")?;
+                parameters.push(Property::Object(vec![
+                    ("name".into(), Property::Text(param)),
+                    ("type".into(), Property::Text(ty)),
+                ]));
+                if !p.eat(",", "punctuation.delimiter") {
+                    break;
+                }
             }
+            p.punct(")")?;
         }
-        p.punct(")")?;
-    }
+        Ok(())
+    })?;
     if p.eat("->", "operator") {
-        p.instance.properties["return_type"] = json!(p.ident("type")?);
+        let ty = p.ident("type")?;
+        p.instance
+            .properties
+            .push(("return_type".into(), Property::Text(ty)));
     }
     let mut buds = vec![];
     let body = p.body("core.code")?;
-    p.instance.extra_properties.push((
+    p.instance.properties.push((
         "body".into(),
         Property::List(
             body.iter()
@@ -77,20 +86,23 @@ fn function(p: &mut Parser<'_>) -> Result<(), String> {
 
 fn structure(p: &mut Parser<'_>) -> Result<(), String> {
     p.require("struct", "keyword")?;
-    p.instance.name = Some(p.ident("type")?);
-    p.instance.properties = json!({"name":p.instance.name,"fields":[]});
-    p.punct("{")?;
-    while !p.eat("}", "punctuation.bracket") {
-        let name = p.ident("property")?;
-        p.require(":", "punctuation.delimiter")?;
-        let ty = p.ident("type")?;
-        p.instance.properties["fields"]
-            .as_array_mut()
-            .unwrap()
-            .push(json!({"name":name,"type":ty}));
-        p.require(",", "punctuation.delimiter")?;
-    }
-    Ok(())
+    let name = p.ident("type")?;
+    p.instance.name = Some(name.clone());
+    p.instance.properties = vec![("name".into(), Property::Text(name))];
+    p.list_property("fields", |p, fields| {
+        p.punct("{")?;
+        while !p.eat("}", "punctuation.bracket") {
+            let name = p.ident("property")?;
+            p.require(":", "punctuation.delimiter")?;
+            let ty = p.ident("type")?;
+            fields.push(Property::Object(vec![
+                ("name".into(), Property::Text(name)),
+                ("type".into(), Property::Text(ty)),
+            ]));
+            p.require(",", "punctuation.delimiter")?;
+        }
+        Ok(())
+    })
 }
 
 mod outline;

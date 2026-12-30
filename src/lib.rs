@@ -1,4 +1,4 @@
-mod catalog;
+use bloom_cli_sdk::Catalog;
 mod example;
 mod guest;
 mod inspection;
@@ -170,7 +170,7 @@ impl Invocation {
 }
 
 fn print_parse(
-    catalog: Arc<catalog::Catalog>,
+    catalog: Arc<Catalog>,
     runtime: Arc<guest::Runtime>,
     request: example::Request,
     outlines: &guest::outlines::Index,
@@ -188,7 +188,7 @@ fn print_parse(
 }
 
 async fn serve(
-    catalog: Arc<catalog::Catalog>,
+    catalog: Arc<Catalog>,
 
     runtime: Arc<guest::Runtime>,
     snapshot: Option<inspection::Inspection>,

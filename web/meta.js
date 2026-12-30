@@ -164,39 +164,58 @@ function outline(path, selection) {
     const ordinal = n.selector.at(-1)?.ordinal;
     return `<a href="#/outline/${encodeURIComponent(path)}/${i}" style="padding-left:${10+14*n.selector.length}px"
       ${i===index ? 'aria-current="page"' : ""}><span>${escape(n.kind)}</span>
-      ${escape(title)}${ordinal ? " #"+ordinal : ""}<small>${n.line}</small></a>`;
+      ${escape(title)}${n.diagnostics.length ? '<b class="invalid">!</b>' : ""}${ordinal ? " #"+ordinal : ""}<small>${n.line}</small></a>`;
   }).join("");
   const declarations = workspace.roots.flatMap((root,i) => {
     if (root.file !== path) return [];
     const decl = workspace.declarations[root.first];
     return [link("declaration",i,`${decl.name ?? decl.kind} · line ${root.line}`)];
   }).join("");
-  // WIT offsets count UTF-8 bytes. Split only at validated span boundaries.
-  let html = escape(source);
-  if (item && index !== 0) {
-    const bytes = new TextEncoder().encode(source);
-    const decode = new TextDecoder("utf-8",{ignoreBOM:true});
-    const slice = (a,b) => escape(decode.decode(bytes.subarray(a,b)));
-    html = slice(0,item.start) + slice(item.start,item.end).split("\n").map(line =>
-      "<mark>"+line+"</mark>").join("\n") + slice(item.end);
+  const regions = [];
+  if (item) {
+    regions.push({title:"Whole item",range:item});
+    if (item.name_span) regions.push({title:"Name",range:item.name_span});
+    for (const a of item.attachments) regions.push({title:a.kind,range:a.range});
+    for (const d of item.diagnostics) regions.push({title:d.level+" · "+d.message,range:d.range,level:d.level});
   }
-  const lines=html.split("\n").map((line,i)=>'<small>'+(i+1)+'</small>'+line).join("\n");
+  const bytes = new TextEncoder().encode(source);
+  const decode = new TextDecoder("utf-8",{ignoreBOM:true});
+  const slice = (a,b) => escape(decode.decode(bytes.subarray(a,b)));
+  function selectRegion(selected) {
+    // All inspection ranges are absolute UTF-8 byte offsets, including embedded items.
+    let html = escape(source);
+    if (item && (index !== 0 || selected !== 0)) {
+      const {start,end} = regions[selected].range;
+      const marked = slice(start,end).split("\n").map(line=>"<mark>"+line+"</mark>").join("\n");
+      html = slice(0,start)+marked+slice(end);
+    }
+    const pre=main.querySelector(".outline-source");
+    pre.innerHTML=html.split("\n").map((line,i)=>'<small>'+(i+1)+'</small>'+line).join("\n");
+    pre.querySelector("mark")?.scrollIntoView({block:"center",inline:"nearest"});
+    main.querySelectorAll(".regions button").forEach((button,i)=>button.setAttribute("aria-pressed",i===selected));
+  }
   main.className="reading";
   main.innerHTML = `<div class="outline-view">
     <div><div class="bar"><h1>${escape(path)}</h1><small>${escape(item?.provider ?? "")}</small></div>
-      <pre class="outline-source">${lines}</pre></div>
+      <pre class="outline-source"></pre></div>
     <div><div class="bar"><h2>Outline</h2><small>Line</small></div>
       ${error || (!item && index) ? `<p class="invalid">${escape(error || "Unknown outline item")}</p>` : ""}
       <div class="outline-items">${rows || declarations || "No outline available"}</div>
       ${item ? `<div class="outline-meta"><h2>Selector</h2><code>${escape(selectorText(item.selector)||"File root")}</code>
+        ${regions.length>1 ? `<div class="regions"><h2>Source ranges</h2>${regions.map(r =>
+          `<button class="${r.level==="error"?"invalid":""}">${escape(r.title)} <small>${r.range.start}–${r.range.end}</small></button>`).join("")}</div>` : ""}
         <details><summary>Hashes and source range</summary>
+          ${item.fingerprints ? `<p>Scheme</p><code>${escape(item.fingerprints.scheme)}</code>
+            <p>Own</p><code>${escape(item.fingerprints.own)}</code>
+            <p>Structural</p><code>${escape(item.fingerprints.structural)}</code>` : ""}
           <p>Identity</p><code>${item.identity_hash}</code>
           <p>Content</p><code>${item.content_hash}</code>
           <p>UTF-8 bytes</p><code>${item.start}–${item.end}</code>
         </details></div>` : ""}
     </div></div>`;
   main.querySelector(".outline-items [aria-current]")?.scrollIntoView({block:"nearest"});
-  main.querySelector("mark")?.scrollIntoView({block:"center",inline:"nearest"});
+  main.querySelectorAll(".regions button").forEach((button,i)=>button.onclick=()=>selectRegion(i));
+  selectRegion(0);
 }
 
 const owned = (items, owner) => keys(items).filter(id => id.startsWith(owner + "."));

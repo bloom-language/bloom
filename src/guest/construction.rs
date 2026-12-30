@@ -6,8 +6,10 @@ use super::exports::bloom::flora::kinds_and_contexts::{
 use super::{Discovery, Runtime, State, bloom::flora::construction::*};
 pub mod outlines;
 mod properties;
-use crate::{catalog::Catalog, example, paragraphs};
+use crate::{example, paragraphs};
 use anyhow::{Context, Result, ensure};
+use bloom_cli_sdk::Catalog;
+use bloom_cli_sdk::{DeclarationId, SourceId};
 use std::{
     collections::{BTreeMap, BTreeSet, VecDeque},
     ops::Range,
@@ -627,22 +629,22 @@ pub fn analyze(
 struct Snapshot<'a> {
     outlines: &'a outlines::Index,
     offset: u32,
-    ids: BTreeMap<u32, u32>,
+    ids: BTreeMap<u32, DeclarationId>,
     visited: BTreeSet<u32>,
-    references: VecDeque<(Live, u32)>,
+    references: VecDeque<(Live, DeclarationId)>,
     root: usize,
     parse: example::Parse,
 }
 
 impl Snapshot<'_> {
-    fn label(&mut self, id: u32) -> u32 {
+    fn label(&mut self, id: u32) -> DeclarationId {
         let next = self.offset + self.ids.len() as u32 + 1;
-        *self.ids.entry(id).or_insert(next)
+        *self.ids.entry(id).or_insert(DeclarationId(next))
     }
     fn visit(
         &mut self,
         live: Live,
-        parent: Option<u32>,
+        parent: Option<DeclarationId>,
         logical: bool,
         visible: bool,
     ) -> Result<()> {
@@ -655,7 +657,7 @@ impl Snapshot<'_> {
         let mut embedded = vec![];
         let mut referenced = vec![];
         let mut buds = vec![];
-        let mut properties = serde_json::json!({});
+        let mut properties = bloom_cli_sdk::Properties::new();
         let contents = live.contents()?.map_err(anyhow::Error::msg)?;
         let mut children = BTreeMap::new();
         if let Some(g) = &live.guest {
@@ -729,16 +731,16 @@ impl Snapshot<'_> {
                 end: d.range.end as usize,
                 message: d.message.clone(),
                 level: match d.level {
-                    Severity::Error => "error",
-                    Severity::Warning => "warning",
-                    Severity::Info => "info",
+                    Severity::Error => bloom_cli_sdk::Severity::Error,
+                    Severity::Warning => bloom_cli_sdk::Severity::Warning,
+                    Severity::Info => bloom_cli_sdk::Severity::Info,
                 },
                 candidates: live
                     .alternatives
                     .iter()
                     .filter_map(|a| a.kind.clone())
                     .collect(),
-                generated: generated.then_some(live.input.origin),
+                generated: generated.then_some(SourceId(live.input.origin)),
             })
             .collect::<Vec<_>>();
         if visible {
@@ -746,7 +748,7 @@ impl Snapshot<'_> {
             for mut d in diagnostics.clone() {
                 d.start += start;
                 d.end += start;
-                self.parse.valid &= d.level != "error";
+                self.parse.valid &= d.level != bloom_cli_sdk::Severity::Error;
                 self.parse.diagnostics.push(d);
             }
         }
@@ -764,7 +766,7 @@ impl Snapshot<'_> {
             buds: buds.iter().map(|&id| self.label(id)).collect(),
             alternatives: live.alternatives.iter().map(|a| self.label(a.id)).collect(),
             generated: generated.then(|| Generated {
-                source_id: live.input.origin,
+                source_id: SourceId(live.input.origin),
                 source: live.input.read().into(),
             }),
             start,

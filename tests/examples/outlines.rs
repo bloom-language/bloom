@@ -1,4 +1,8 @@
 use super::*;
+use bloom_cli_sdk::{
+    Severity, StartPage,
+    outlines::{AttachmentKind, Label, Resolution},
+};
 
 #[test]
 fn property_resolves_nested_rust_in_the_same_snapshot() -> Result<()> {
@@ -8,22 +12,27 @@ fn property_resolves_nested_rust_in_the_same_snapshot() -> Result<()> {
         .file("a.bloom", "outline z.rs mod[storage] fn[load]")
         .file("z.rs", source)
         .build()?;
-    let result = project.run(["inspect"])?.expect_success().json()?;
-    let field = &result["declarations"][0]["properties"]["target"];
-    assert_eq!(field["$outline"]["path"], "z.rs");
-    assert_eq!(field["target"], 2);
-    let node = &result["outlines"]["z.rs"]["items"][2];
-    assert_eq!(node["provider"], "rust.file");
-    assert_eq!(node["line"], 3);
-    assert_eq!(node["selector"], field["$outline"]["selector"]);
-    let start = node["start"].as_u64().unwrap() as usize;
-    let end = node["end"].as_u64().unwrap() as usize;
-    assert_eq!(&source[start..end], "pub fn load() {}");
+    let result = project.run(["inspect"])?.expect_success().workspace()?;
+    let field = result.declarations[0].properties["target"]
+        .as_outline()
+        .unwrap();
+    assert_eq!(field.address.path, "z.rs");
+    assert_eq!(field.resolution, Resolution::Resolved { target: 2 });
+    let node = result.outlines.follow(field)?;
+    assert_eq!(
+        node.selector,
+        result.outline("z.rs#mod[storage]/fn[load]")?.selector
+    );
+    assert_eq!(node.provider, "rust.file");
+    assert_eq!(node.line, 3);
+    assert_eq!(node.selector, field.address.selector);
+    assert!(result.outline("z.rs#").is_err());
+    assert_eq!(&source[node.start..node.end], "pub fn load() {}");
     project.write("z.rs", "mod storage { pub fn load() { todo!() } }")?;
-    let edited = project.run(["inspect"])?.expect_success().json()?;
-    let next = &edited["outlines"]["z.rs"]["items"][2];
-    assert_eq!(node["identity_hash"], next["identity_hash"]);
-    assert_ne!(node["content_hash"], next["content_hash"]);
+    let edited = project.run(["inspect"])?.expect_success().workspace()?;
+    let next = &edited.outlines.files["z.rs"].items[2];
+    assert_eq!(node.identity_hash, next.identity_hash);
+    assert_ne!(node.content_hash, next.content_hash);
     Ok(())
 }
 
@@ -35,21 +44,21 @@ fn outlines_mix_local_headings_and_wrapped_rust() -> Result<()> {
         .file("guide.md", md)
         .run(["inspect"])?
         .expect_success()
-        .json()?;
-    let nodes = &result["outlines"]["guide.md"]["items"];
-    assert_eq!(nodes[1]["provider"], "demo.markdown");
-    assert_eq!(nodes[1]["name"], json!(["Guide 🌿"]));
-    assert_eq!(nodes[2]["kind"], "code");
-    assert_eq!(nodes[3]["provider"], "rust.file");
-    assert_eq!(nodes[3]["parent"], 2);
+        .workspace()?;
+    let nodes = &result.outlines.files["guide.md"].items;
+    assert_eq!(nodes[1].provider, "demo.markdown");
+    assert_eq!(nodes[1].name, Some(vec!["Guide 🌿".into()]));
+    assert_eq!(nodes[2].kind, "code");
+    assert_eq!(nodes[3].provider, "rust.file");
+    assert_eq!(nodes[3].parent, Some(2));
     assert_eq!(
-        nodes[3]["selector"][1]["label"]["hash"],
-        nodes[3]["identity_hash"]
+        nodes[3].selector[1].label,
+        Label::Hash(nodes[3].identity_hash.clone())
     );
-    assert_eq!(nodes[4]["parent"], 3);
-    assert_eq!(nodes[4]["start"], md.find("fn load").unwrap());
-    assert_eq!(nodes[4]["line"], 4);
-    assert!(result["roots"].as_array().unwrap().is_empty());
+    assert_eq!(nodes[4].parent, Some(3));
+    assert_eq!(nodes[4].start, md.find("fn load").unwrap());
+    assert_eq!(nodes[4].line, 4);
+    assert!(result.roots.is_empty());
     Ok(())
 }
 
@@ -75,18 +84,29 @@ outline broken.rs"#,
         )
         .run(["inspect"])?
         .expect_success()
-        .json()?;
-    let target = |i: usize| &result["declarations"][i]["properties"]["target"];
-    assert_eq!(target(0)["target"], 0);
-    assert!(target(1)["error"].as_str().unwrap().contains("Ambiguous"));
-    assert_eq!(target(2)["target"], 2);
-    assert_eq!(target(3)["error"], "Outline item not found");
-    assert_eq!(target(4)["error"], "No outline for this workspace path");
-    assert!(
-        target(5)["error"]
-            .as_str()
+        .workspace()?;
+    let target = |i: usize| {
+        result.declarations[i].properties["target"]
+            .as_outline()
             .unwrap()
-            .contains("Invalid Rust")
+    };
+    let resolve = |i| result.outlines.follow(target(i));
+    assert_eq!(resolve(0)?.parent, None);
+    assert!(resolve(1).unwrap_err().to_string().contains("Ambiguous"));
+    assert_eq!(resolve(2)?.selector[0].ordinal, Some(2));
+    assert_eq!(
+        resolve(3).unwrap_err().to_string(),
+        "Outline item not found"
+    );
+    assert_eq!(
+        resolve(4).unwrap_err().to_string(),
+        "No outline for this workspace path"
+    );
+    assert_eq!(resolve(5)?.parent, None);
+    assert!(
+        !result.outlines.files["broken.rs"].items[0]
+            .diagnostics
+            .is_empty()
     );
     Ok(())
 }
@@ -111,13 +131,9 @@ extensions = { bloom = false, md = false }
         .file("outside.rs", "fn outside() {}")
         .run(["inspect"])?
         .expect_success()
-        .json()?;
+        .workspace()?;
     assert_eq!(
-        result["outlines"]
-            .as_object()
-            .unwrap()
-            .keys()
-            .collect::<Vec<_>>(),
+        result.outlines.files.keys().collect::<Vec<_>>(),
         ["src/kept.rs"]
     );
     Ok(())
@@ -129,18 +145,20 @@ fn anonymous_field_resolves_by_displayed_hash() -> Result<()> {
         .flora(["demo", "rust"])
         .file("types.rs", "struct Pair(u8, bool);")
         .build()?;
-    let first = project.run(["inspect"])?.expect_success().json()?;
-    let field = &first["outlines"]["types.rs"]["items"][3];
-    assert_eq!(field["kind"], "field");
-    let hash = field["identity_hash"].as_str().unwrap();
+    let first = project.run(["inspect"])?.expect_success().workspace()?;
+    let field = &first.outlines.files["types.rs"].items[3];
+    assert_eq!(field.kind, "field");
+    let hash = &field.identity_hash;
     project.write(
         "field.bloom",
         &format!("outline types.rs struct[Pair] field[#{hash}]"),
     )?;
-    let next = project.run(["inspect"])?.expect_success().json()?;
-    let reference = &next["declarations"][0]["properties"]["target"];
-    assert_eq!(reference["$outline"]["selector"], field["selector"]);
-    assert_eq!(reference["target"], 3);
+    let next = project.run(["inspect"])?.expect_success().workspace()?;
+    let reference = next.declarations[0].properties["target"]
+        .as_outline()
+        .unwrap();
+    assert_eq!(reference.address.selector, field.selector);
+    assert_eq!(reference.resolution, Resolution::Resolved { target: 3 });
     Ok(())
 }
 
@@ -151,11 +169,11 @@ fn start_page_uses_the_snapshot_and_reports_unresolved_addresses() -> Result<()>
         .file("docs/intro.bloom", "req intro {\n    ''Welcome.''\n}")
         .file("lib.rs", "impl Config { fn load() {} fn load() {} }")
         .build()?;
-    let initial = project.run(["inspect"])?.expect_success().json()?;
-    assert_eq!(initial["start_page"]["path"], "/");
-    assert!(initial["start_page"]["target"].is_null());
-    assert_eq!(initial["directories"], serde_json::json!(["docs"]));
-    let open = |address: &str| -> Result<serde_json::Value> {
+    let initial = project.run(["inspect"])?.expect_success().workspace()?;
+    assert_eq!(initial.start_page.as_ref().unwrap().path, "/");
+    assert!(initial.start_page.as_ref().unwrap().target.is_none());
+    assert_eq!(initial.directories, ["docs"]);
+    let open = |address: &str| -> Result<StartPage> {
         project.write(
             "Bloom.toml",
             &format!(
@@ -164,13 +182,18 @@ fn start_page_uses_the_snapshot_and_reports_unresolved_addresses() -> Result<()>
 rust = {{ path = "../flora/rust" }}"#
             ),
         )?;
-        Ok(project.run(["inspect"])?.expect_success().json()?["start_page"].clone())
+        Ok(project
+            .run(["inspect"])?
+            .expect_success()
+            .workspace()?
+            .start_page
+            .unwrap())
     };
     let directory = open("/docs/")?;
-    assert_eq!(directory["path"], "docs");
-    assert!(directory["target"].is_null() && directory["error"].is_null());
-    assert_eq!(open("docs/intro.bloom")?["target"], 0);
-    assert_eq!(open("lib.rs#impl[Config]/fn[%6Coad]#2")?["target"], 3);
+    assert_eq!(directory.path, "docs");
+    assert!(directory.target.is_none() && directory.error.is_none());
+    assert_eq!(open("docs/intro.bloom")?.target, Some(0));
+    assert_eq!(open("lib.rs#impl[Config]/fn[%6Coad]#2")?.target, Some(3));
     for address in [
         "../secret.rs",
         "lib.rs#impl[Config]/fn[load]",
@@ -179,10 +202,73 @@ rust = {{ path = "../flora/rust" }}"#
         "lib.rs#",
     ] {
         let page = open(address)?;
-        assert!(
-            page["target"].is_null() && page["error"].is_string(),
-            "{page}"
-        );
+        assert!(page.target.is_none() && page.error.is_some(), "{page:?}");
     }
+    Ok(())
+}
+
+#[test]
+fn rust_provider_distinguishes_local_structure_from_descendants() -> Result<()> {
+    let output = BloomFixture::new()
+        .flora(["rust"])
+        .file(
+            "base.rs",
+            "impl Config { fn load() { read(); } fn save() {} }",
+        )
+        .file(
+            "edit.rs",
+            "impl Config { fn load() { write(); } fn save() {} }",
+        )
+        .file(
+            "format.rs",
+            "impl Config { fn load() {   read( ); } fn save() {} }",
+        )
+        .run(["inspect"])?
+        .expect_success()
+        .workspace()?;
+    let items = |path: &str| &output.outlines.files[path].items;
+    let (a, b, c) = (items("base.rs"), items("edit.rs"), items("format.rs"));
+    assert_eq!(
+        a[1].fingerprints.as_ref().unwrap().scheme,
+        "bloom.rust.structural.v1"
+    );
+    assert_eq!(
+        a[1].fingerprints.as_ref().unwrap().own,
+        b[1].fingerprints.as_ref().unwrap().own
+    );
+    assert_ne!(
+        a[1].fingerprints.as_ref().unwrap().structural,
+        b[1].fingerprints.as_ref().unwrap().structural
+    );
+    assert_ne!(a[2].fingerprints, b[2].fingerprints);
+    assert_eq!(a[3].fingerprints, b[3].fingerprints);
+    assert_eq!(a[1].fingerprints, c[1].fingerprints);
+    assert_ne!(a[1].content_hash, c[1].content_hash);
+    Ok(())
+}
+
+#[test]
+fn recovered_rust_in_markdown_keeps_original_attachment_and_name_ranges() -> Result<()> {
+    let source = "# 🌿\n\n```rust\n/// Load 🌿\n#[inline]\npub fn load() {}\nfn broken() { let x = ; }\n```\n";
+    let out = BloomFixture::new()
+        .flora(["demo", "rust"])
+        .file("guide.md", source)
+        .run(["inspect"])?
+        .expect_success()
+        .workspace()?;
+    let items = &out.outlines.files["guide.md"].items;
+    let load = &items[4];
+    let slice = |range: &std::ops::Range<usize>| &source[range.clone()];
+    assert_eq!(slice(load.name_span.as_ref().unwrap()), "load");
+    assert_eq!(load.line, 4);
+    assert_eq!(load.attachments[0].kind, AttachmentKind::Comment);
+    assert_eq!(slice(&load.attachments[0].range).trim_end(), "/// Load 🌿");
+    assert_eq!(load.attachments[1].kind, AttachmentKind::Annotation);
+    assert_eq!(slice(&load.attachments[1].range), "#[inline]");
+    assert!(load.diagnostics.is_empty());
+    assert!(items[3].diagnostics.is_empty());
+    let err = &items[5].diagnostics[0];
+    assert_eq!(err.level, Severity::Error);
+    assert!(err.range.start >= source.find("broken").unwrap());
     Ok(())
 }

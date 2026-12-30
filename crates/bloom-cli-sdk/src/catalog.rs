@@ -1,29 +1,49 @@
 use anyhow::{Context, Result, ensure};
-use serde::Serialize;
-use serde_json::Value;
+use indexmap::IndexMap;
+use serde::{Deserialize, Serialize};
+#[derive(Debug, Deserialize, Serialize)]
+pub struct Grammar {
+    pub rules: IndexMap<String, Rule>,
+    #[serde(flatten)]
+    pub metadata: IndexMap<String, crate::Property>,
+}
+#[derive(Debug, Deserialize, Serialize)]
+pub struct Rule {
+    #[serde(rename = "type")]
+    pub kind: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub content: Option<Box<Rule>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub members: Option<Vec<Rule>>,
+    #[serde(flatten)]
+    pub attributes: IndexMap<String, crate::Property>,
+}
+
 use std::collections::{BTreeMap, BTreeSet};
 
-#[derive(Serialize, Default)]
+#[derive(Debug, Deserialize, Serialize, Default)]
 pub struct Catalog {
-    flora: BTreeSet<String>,
+    pub flora: BTreeSet<String>,
     pub kinds: BTreeMap<String, Kind>,
     pub outline_providers: BTreeMap<String, BTreeSet<String>>,
     pub contexts: BTreeMap<String, ContextInfo>,
 }
-#[derive(Serialize, Default)]
+#[derive(Debug, Deserialize, Serialize, Default)]
 pub struct Kind {
     pub supports: BTreeSet<String>,
-    pub grammar: Value,
+    pub grammar: Option<Grammar>,
     pub uses: BTreeSet<String>,
 }
-#[derive(Serialize, Default)]
+#[derive(Debug, Deserialize, Serialize, Default)]
 pub struct ContextInfo {
     pub implicit: bool,
     pub options: Vec<OptionInfo>,
     pub supported_by: BTreeSet<String>,
     pub used_by: BTreeSet<String>,
 }
-#[derive(Serialize)]
+#[derive(Debug, Deserialize, Serialize)]
 pub struct OptionInfo {
     pub name: String,
     pub required: bool,
@@ -96,11 +116,8 @@ impl Catalog {
             },
         )?;
         kind.supports.insert(id.clone());
-        if !kind.grammar.is_null() {
-            let rules = kind.grammar["rules"]
-                .as_object()
-                .with_context(|| format!("Missing grammar rules for {id}"))?;
-            for rule in rules.values() {
+        if let Some(grammar) = &kind.grammar {
+            for rule in grammar.rules.values() {
                 references(rule, &mut kind.uses);
             }
         }
@@ -132,20 +149,21 @@ impl Catalog {
     }
 }
 
-fn references(node: &Value, uses: &mut BTreeSet<String>) {
-    if node["type"] == "SYMBOL"
-        && let Some(target) = node["name"]
-            .as_str()
+fn references(node: &Rule, uses: &mut BTreeSet<String>) {
+    if node.kind == "SYMBOL"
+        && let Some(target) = node
+            .name
+            .as_deref()
             .and_then(|s| s.strip_prefix("paragraphs[#")?.strip_suffix(']'))
     {
         uses.insert(target.into());
     }
-    if let Some(children) = node["members"].as_array() {
+    if let Some(children) = &node.members {
         for child in children {
             references(child, uses);
         }
     }
-    if let Some(child) = node.get("content") {
+    if let Some(child) = &node.content {
         references(child, uses);
     }
 }
@@ -153,16 +171,17 @@ fn references(node: &Value, uses: &mut BTreeSet<String>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
 
     #[test]
     fn only_symbol_references_create_context_edges() -> Result<()> {
         let mut catalog = Catalog::default();
         let kind = Kind {
-            grammar: json!({"rules":{"body":{"type":"REPEAT","content":{"type":"SEQ","members":[
+            grammar: serde_json::from_str(
+                r#"{"rules":{"body":{"type":"REPEAT","content":{"type":"SEQ","members":[
                 {"type":"STRING","value":"paragraphs[#other.literal]"},
                 {"type":"SYMBOL","name":"paragraphs[#other.code]"}
-            ]}}}}),
+            ]}}}}"#,
+            )?,
             ..Default::default()
         };
         catalog.add_kind("example", "module.item", kind)?;
@@ -189,7 +208,9 @@ mod tests {
                 name,
                 "item",
                 Kind {
-                    grammar: json!({"rules":{"item":{"type":"STRING","value":"item"}}}),
+                    grammar: serde_json::from_str(
+                        r#"{"rules":{"item":{"type":"STRING","value":"item"}}}"#,
+                    )?,
                     supports: BTreeSet::from(["a.item".into()]),
                     ..Default::default()
                 },

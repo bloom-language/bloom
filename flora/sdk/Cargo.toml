@@ -1,5 +1,5 @@
 [package]
-name = "bloom-sdk"
+name = "bloom-flora-sdk"
 version = "0.1.0"
 edition = "2024"
 publish = false

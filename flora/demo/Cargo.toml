@@ -6,7 +6,7 @@ publish = false
 
 [dependencies]
 pulldown-cmark = { version = "0.13", default-features = false }
-bloom-sdk = { version = "0.1.0", path = "../sdk" }
+bloom-flora-sdk = { version = "0.1.0", path = "../sdk" }
 
 [build-dependencies]
 bloom-sdk-build = { version = "0.1.0", path = "../sdk-build" }

@@ -1,7 +1,7 @@
 mod support;
 use anyhow::Result;
+use bloom_cli_sdk::{Element, Property, SourceId};
 use expect_test::expect;
-use serde_json::json;
 use support::BloomFixture;
 
 const PARSE: [&str; 3] = ["parse", "rust.function", "src/lib.rs"];
@@ -13,36 +13,40 @@ fn local_and_wrapped_children_share_one_inspection_graph() -> Result<()> {
         .file("bundle.bloom", "bundle load")
         .run(["parse", "demo.bundle", "bundle.bloom"])?
         .expect_success()
-        .json()?;
-    let [bundle, summary, group, function] = result["declarations"].as_array().unwrap().as_slice()
-    else {
+        .parse()?;
+    let [bundle, summary, group, function] = result.declarations.as_slice() else {
         panic!("Expected a summary and a group containing one generated function");
     };
-    assert_eq!(summary["properties"]["role"], "summary");
-    assert_eq!(group["kind"], "demo.functions");
-    assert_eq!(function["kind"], "rust.function");
-    assert_eq!(function["parent"], group["identity"]);
-    let props = &bundle["properties"];
-    assert_eq!(props["members"][1]["$declaration"], group["identity"]);
-    assert_eq!(props["first"]["$declaration"], function["identity"]);
+    assert_eq!(summary.properties["role"].as_str(), Some("summary"));
+    assert_eq!(group.kind, "demo.functions");
+    assert_eq!(function.kind, "rust.function");
+    assert_eq!(function.parent, Some(group.identity));
+    let props = &bundle.properties;
+    assert_eq!(
+        props["members"].as_list().unwrap()[1]
+            .as_declaration()
+            .unwrap(),
+        group.identity
+    );
+    assert_eq!(props["first"].as_declaration().unwrap(), function.identity);
     assert_eq!(props["first"], props["again"]);
-    let records = result["records"].as_array().unwrap();
+    let records = &result.records;
     assert_eq!(records.len(), 6);
-    let preview = records
-        .iter()
-        .find(|r| r["identity"] == props["members"][0]["$declaration"])
+    let preview = result
+        .record(
+            props["members"].as_list().unwrap()[0]
+                .as_declaration()
+                .unwrap(),
+        )
         .unwrap();
-    let token = records
-        .iter()
-        .find(|r| r["identity"] == bundle["syntax"][1]["embedded"])
-        .unwrap();
-    assert_eq!(preview["properties"]["role"], "preview");
-    assert_eq!(token["start"], 7);
-    assert_eq!(token["end"], 11);
-    assert_eq!(token["syntax"][0]["capture"], "variable");
-    assert_ne!(summary["identity"], preview["identity"]);
-    assert_ne!(token["identity"], summary["identity"]);
-    assert_ne!(token["identity"], preview["identity"]);
+    let token = result.record(bundle.syntax[1].embedded().unwrap()).unwrap();
+    assert_eq!(preview.properties["role"].as_str(), Some("preview"));
+    assert_eq!(token.start, 7);
+    assert_eq!(token.end, 11);
+    assert_eq!(token.syntax[0].capture(), Some("variable"));
+    assert_ne!(summary.identity, preview.identity);
+    assert_ne!(token.identity, summary.identity);
+    assert_ne!(token.identity, preview.identity);
     Ok(())
 }
 
@@ -96,7 +100,7 @@ fn resolve_ambiguity_by_editing_the_file() -> Result<()> {
                 | }
         "#]])
         .expect_stderr(expect![""])
-        .json()?;
+        .parse()?;
     expect![[r#"
         [
           {
@@ -110,7 +114,7 @@ fn resolve_ambiguity_by_editing_the_file() -> Result<()> {
             ]
           }
         ]"#]]
-    .assert_eq(&serde_json::to_string_pretty(&result["diagnostics"])?);
+    .assert_eq(&serde_json::to_string_pretty(&result.diagnostics)?);
     workspace.write(
         "src/lib.rs",
         r#"
@@ -129,8 +133,8 @@ fn resolve_ambiguity_by_editing_the_file() -> Result<()> {
                 mermaid.flowchart
                     | start --> finish
         "#]])
-        .json()?;
-    assert_eq!(result["diagnostics"], json!([]));
+        .parse()?;
+    assert!(result.diagnostics.is_empty());
     Ok(())
 }
 
@@ -141,22 +145,19 @@ fn identical_generated_siblings_have_distinct_host_identities() -> Result<()> {
         .file("example.bloom", "functions load, load")
         .run(["parse", "demo.functions", "example.bloom"])?
         .expect_success()
-        .json()?;
-    let declarations = result["declarations"].as_array().unwrap();
+        .parse()?;
+    let declarations = &result.declarations;
     let [group, first, second] = declarations.as_slice() else {
         panic!("Expected two generated functions: {declarations:?}");
     };
-    assert!(group["parent"].is_null());
+    assert!(group.parent.is_none());
     for child in [first, second] {
-        assert_eq!(child["name"], "load");
-        assert_eq!(child["parent"], group["identity"]);
-        assert_ne!(child["identity"], group["identity"]);
+        assert_eq!(child.name.as_deref(), Some("load"));
+        assert_eq!(child.parent, Some(group.identity));
+        assert_ne!(child.identity, group.identity);
     }
-    assert_ne!(first["identity"], second["identity"]);
-    assert_eq!(
-        group["buds"],
-        json!([first["identity"], second["identity"]])
-    );
+    assert_ne!(first.identity, second.identity);
+    assert_eq!(group.buds, [first.identity, second.identity]);
     Ok(())
 }
 
@@ -169,12 +170,12 @@ fn one_declaration_can_generate_many_siblings() -> Result<()> {
         .file("example.bloom", &source)
         .run(["inspect"])?
         .expect_success()
-        .json()?;
-    let records = result["declarations"].as_array().unwrap();
+        .workspace()?;
+    let records = &result.declarations;
     assert_eq!(records.len(), names.len() + 1);
     for (child, name) in records[1..].iter().zip(names) {
-        assert_eq!(child["name"], name);
-        assert_eq!(child["parent"], records[0]["identity"]);
+        assert_eq!(child.name.as_ref(), Some(&name));
+        assert_eq!(child.parent, Some(records[0].identity));
     }
     Ok(())
 }
@@ -192,16 +193,19 @@ fn generated_children_share_their_source() -> Result<()> {
                     mermaid.flowchart
                         | a --> b
         "#]])
-        .json()?;
-    let function = &result["declarations"][1];
-    let chart = &result["declarations"][2];
-    assert_eq!(chart["generated"]["source"], "flowchart { a --> b }");
-    assert!(function["generated"]["source_id"].is_number());
+        .parse()?;
+    let function = &result.declarations[1];
+    let chart = &result.declarations[2];
     assert_eq!(
-        function["generated"]["source_id"],
-        chart["generated"]["source_id"]
+        chart.generated.as_ref().unwrap().source,
+        "flowchart { a --> b }"
     );
-    assert_eq!(chart["parent"], function["identity"]);
+    assert!(function.generated.is_some());
+    assert_eq!(
+        function.generated.as_ref().unwrap().source_id,
+        chart.generated.as_ref().unwrap().source_id
+    );
+    assert_eq!(chart.parent, Some(function.identity));
     Ok(())
 }
 
@@ -226,13 +230,10 @@ fn missing_expansion_target_is_a_generated_error_declaration() -> Result<()> {
             demo.functions
                 error
         "#]])
-        .json()?;
-    assert_eq!(result["valid"], false);
-    assert_eq!(
-        result["diagnostics"][0]["message"],
-        "Unknown kind: rust.function"
-    );
-    assert_eq!(result["diagnostics"][0]["generated"], 1);
+        .parse()?;
+    assert!(!result.valid);
+    assert_eq!(result.diagnostics[0].message, "Unknown kind: rust.function");
+    assert_eq!(result.diagnostics[0].generated, Some(SourceId(1)));
     Ok(())
 }
 
@@ -316,11 +317,8 @@ fn flora_selector_cannot_load_an_unavailable_flora() -> Result<()> {
                 |     :::
                 | }
         "#]])
-        .json()?;
-    assert_eq!(
-        result["diagnostics"][0]["message"],
-        "Unknown flora: mermaid"
-    );
+        .parse()?;
+    assert_eq!(result.diagnostics[0].message, "Unknown flora: mermaid");
     Ok(())
 }
 
@@ -339,33 +337,45 @@ fn function_properties_reference_the_same_declarations_as_syntax_and_buds() -> R
         .file("src/lib.rs", source)
         .run(PARSE)?
         .expect_success()
-        .json()?;
-    let function = &result["declarations"][0];
-    let body = &function["properties"]["body"];
-    let embedded = function["syntax"]
-        .as_array()
-        .unwrap()
+        .parse()?;
+    let function = &result.declarations[0];
+    let body = function.properties["body"].as_list().unwrap();
+    let embedded = function
+        .syntax
         .iter()
-        .filter_map(|s| s.get("embedded"))
+        .filter_map(Element::embedded)
         .collect::<Vec<_>>();
+    let props = &function.properties;
     assert_eq!(
-        function["properties"],
-        json!({
-            "name":"load", "public":true, "return_type":"Config",
-            "parameters":[{"name":"path","type":"Path"},{"name":"retries","type":"u32"}],
-            "body":[{"$declaration":embedded[0]}, {"$declaration":embedded[1]}]
-        })
+        props.keys().map(String::as_str).collect::<Vec<_>>(),
+        ["name", "public", "parameters", "return_type", "body"]
     );
-    assert_eq!(function["buds"], json!([body[1]["$declaration"]]));
-    assert_eq!(result["records"].as_array().unwrap().len(), 3);
+    assert_eq!(props["name"].as_str(), Some("load"));
+    assert_eq!(props["public"], Property::Bool(true));
+    assert_eq!(props["return_type"].as_str(), Some("Config"));
+    let parameters = props["parameters"].as_list().unwrap();
+    assert_eq!(parameters.len(), 2);
+    for (param, (name, ty)) in parameters
+        .iter()
+        .zip([("path", "Path"), ("retries", "u32")])
+    {
+        let fields = param.as_object().unwrap();
+        assert_eq!(fields["name"].as_str(), Some(name));
+        assert_eq!(fields["type"].as_str(), Some(ty));
+    }
+    assert_eq!(
+        body.iter()
+            .map(|p| p.as_declaration().unwrap())
+            .collect::<Vec<_>>(),
+        embedded
+    );
+    assert_eq!(function.buds, [body[1].as_declaration().unwrap()]);
+    assert_eq!(result.records.len(), 3);
     for (index, kind) in ["core.intent", "mermaid.flowchart"].iter().enumerate() {
-        let target = result["records"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|r| r["identity"] == body[index]["$declaration"])
+        let target = result
+            .record(body[index].as_declaration().unwrap())
             .unwrap();
-        assert_eq!(target["kind"], *kind);
+        assert_eq!(target.kind, *kind);
     }
     Ok(())
 }
@@ -385,28 +395,32 @@ fn syntax_retains_errors_and_intents_independently_of_buds() -> Result<()> {
                 mermaid.flowchart 38..57
                 mermaid.flowchart 61..82
         "#]])
-        .json()?;
-    let records = result["records"].as_array().unwrap();
+        .parse()?;
+    let records = &result.records;
     let function = &records[0];
-    assert_eq!(function["partial"], false);
-    assert_eq!(function["diagnostics"], json!([]));
-    assert_eq!(result["diagnostics"].as_array().unwrap().len(), 2);
-    assert_eq!(function["buds"].as_array().unwrap().len(), 2);
-    let chart = &result["declarations"][1];
-    assert_eq!(chart["partial"], true);
-    assert_eq!(chart["properties"]["edges"][0]["from"], "a");
+    assert!(!function.partial);
+    assert!(function.diagnostics.is_empty());
+    assert_eq!(result.diagnostics.len(), 2);
+    assert_eq!(function.buds.len(), 2);
+    let chart = &result.declarations[1];
+    assert!(chart.partial);
     assert_eq!(
-        chart["identity"],
-        function["syntax"]
-            .as_array()
-            .unwrap()
+        chart.properties["edges"].as_list().unwrap()[0]
+            .as_object()
+            .unwrap()["from"]
+            .as_str(),
+        Some("a")
+    );
+    assert_eq!(
+        chart.identity,
+        function
+            .syntax
             .iter()
-            .filter_map(|s| s.get("embedded"))
+            .filter_map(Element::embedded)
             .nth(2)
             .unwrap()
-            .clone()
     );
-    assert_eq!(result["declarations"][2]["partial"], false);
+    assert!(!result.declarations[2].partial);
     Ok(())
 }
 
@@ -420,24 +434,24 @@ fn complete_parse_wins_and_multiple_partial_readings_are_inspectable() -> Result
         )
         .run(["inspect"])?
         .expect_failure()
-        .json()?;
-    let roots = &result["roots"];
-    assert_eq!(roots[0]["parse"]["valid"], true);
-    assert_eq!(roots[0]["parse"]["records"].as_array().unwrap().len(), 1);
-    let records = roots[1]["parse"]["records"].as_array().unwrap();
-    assert_eq!(records[0]["kind"], "error");
+        .workspace()?;
+    let roots = &result.roots;
+    assert!(roots[0].parse.valid);
+    assert_eq!(roots[0].parse.records.len(), 1);
+    let records = &roots[1].parse.records;
+    assert_eq!(records[0].kind, "error");
     assert_eq!(
-        records[0]["alternatives"],
-        json!([records[1]["identity"], records[2]["identity"]])
+        records[0].alternatives,
+        [records[1].identity, records[2].identity]
     );
     assert_eq!(
-        result["diagnostics"][0]["candidates"],
-        json!(["demo.chart", "mermaid.flowchart"])
+        result.diagnostics[0].diagnostic.candidates,
+        ["demo.chart", "mermaid.flowchart"]
     );
     assert!(
         records[1..]
             .iter()
-            .all(|d| d["partial"] == true && d["diagnostics"][0]["message"].is_string())
+            .all(|d| d.partial && !d.diagnostics[0].message.is_empty())
     );
     Ok(())
 }

@@ -60,9 +60,9 @@ fn rust_is_unavailable_by_default() -> Result<()> {
         .expect_declarations(expect![[r#"
             error
         "#]])
-        .json()?;
+        .workspace()?;
     assert_eq!(
-        output["diagnostics"][0]["message"],
+        output.diagnostics[0].diagnostic.message,
         "No matching declaration kind"
     );
     Ok(())
@@ -93,10 +93,10 @@ fn mixed_roots_and_embedded_buds() -> Result<()> {
                 mermaid.flowchart
                     | start --> finish
         "#]])
-        .json()?;
-    assert_eq!(output["roots"].as_array().unwrap().len(), 2);
-    assert_eq!(output["roots"][1]["file"], "design.bloom");
-    assert_eq!(output["roots"][1]["line"], 5);
+        .workspace()?;
+    assert_eq!(output.roots.len(), 2);
+    assert_eq!(output.roots[1].file, "design.bloom");
+    assert_eq!(output.roots[1].line, 5);
     Ok(())
 }
 
@@ -129,19 +129,19 @@ fn discovery_selectors_are_local_and_cannot_enable_flora() -> Result<()> {
                 | flowchart { start --> finish }
             error
         "#]])
-        .json()?;
+        .workspace()?;
     assert_eq!(
-        result["diagnostics"][0]["candidates"],
-        json!(["demo.chart", "mermaid.flowchart"])
+        result.diagnostics[0].diagnostic.candidates,
+        ["demo.chart", "mermaid.flowchart"]
     );
     project.write(
         "Bloom.toml",
         r#"[flora]
 demo = { path = "../flora/demo" }"#,
     )?;
-    let result = project.run(["inspect"])?.expect_failure().json()?;
+    let result = project.run(["inspect"])?.expect_failure().workspace()?;
     assert_eq!(
-        result["diagnostics"][0]["message"],
+        result.diagnostics[0].diagnostic.message,
         "Unknown flora: mermaid"
     );
     Ok(())
@@ -232,9 +232,8 @@ fn short_registry_name_selects_prefixed_package() -> Result<()> {
         path = "{checkout}/flora/rust/src/lib.rs"
         crate-type = ["cdylib"]
         [dependencies]
-        bloom-sdk = {{ path = "{checkout}/flora/sdk" }}
-        syn = {{ version = "2", features = ["full"] }}
-        proc-macro2 = {{ version = "1", features = ["span-locations"] }}
+        bloom-flora-sdk = {{ path = "{checkout}/flora/sdk" }}
+        bloom-outline = {{ path = "{checkout}/crates/bloom-outline" }}
 
     "#
     );
@@ -299,17 +298,17 @@ fn invalid_selectors_are_diagnosed_at_the_directive() -> Result<()> {
             error
             error
         "#]])
-        .json()?;
-    let issues = result["diagnostics"].as_array().unwrap();
+        .workspace()?;
+    let issues = &result.diagnostics;
     assert_eq!(issues.len(), 3);
-    assert_eq!(issues[0]["message"], "Unknown flora: nonexistent");
+    assert_eq!(issues[0].diagnostic.message, "Unknown flora: nonexistent");
     assert_eq!(
-        issues[1]["message"],
+        issues[1].diagnostic.message,
         "Unknown declaration kind: core.absent"
     );
-    assert_eq!(issues[2]["line"], 13);
+    assert_eq!(issues[2].line, 13);
     assert_eq!(
-        issues[2]["message"],
+        issues[2].diagnostic.message,
         "Expected a flora or kind selector in a standalone file"
     );
     Ok(())
@@ -354,12 +353,12 @@ fn source_locations_survive_duplicate_anonymous_roots() -> Result<()> {
         )
         .run(["inspect"])?
         .expect_success()
-        .json()?;
-    assert_eq!(output["roots"][0]["start"], 0);
-    assert_eq!(output["roots"][1]["start"], 23);
+        .workspace()?;
+    assert_eq!(output.roots[0].start, 0);
+    assert_eq!(output.roots[1].start, 23);
     assert_ne!(
-        output["declarations"][0]["identity"],
-        output["declarations"][1]["identity"]
+        output.declarations[0].identity,
+        output.declarations[1].identity
     );
     Ok(())
 }
@@ -374,22 +373,19 @@ fn malformed_source_cannot_disappear_during_recovery() -> Result<()> {
         .file("comments.bloom", "// only a comment")
         .run(["inspect"])?
         .expect_failure()
-        .json()?;
-    let issues = output["diagnostics"].as_array().unwrap();
-    assert_eq!(issues[0]["message"], "Expected }");
-    assert_eq!(issues[1]["message"], "Unclosed intent");
-    let locations: Vec<_> = issues
-        .iter()
-        .map(|d| json!([d["file"], d["line"]]))
-        .collect();
+        .workspace()?;
+    let issues = &output.diagnostics;
+    assert_eq!(issues[0].diagnostic.message, "Expected }");
+    assert_eq!(issues[1].diagnostic.message, "Unclosed intent");
+    let locations: Vec<_> = issues.iter().map(|d| (d.file.as_str(), d.line)).collect();
     assert_eq!(
-        json!(locations),
-        json!([
-            ["a.bloom", 2],
-            ["a.bloom", 2],
-            ["b.bloom", 1],
-            ["c.bloom", 5]
-        ])
+        locations,
+        [
+            ("a.bloom", 2),
+            ("a.bloom", 2),
+            ("b.bloom", 1),
+            ("c.bloom", 5)
+        ]
     );
     Ok(())
 }
@@ -434,19 +430,16 @@ fn requirement_intents_are_distinct_paragraphs() -> Result<()> {
                 |
                 | An unmatched } in prose is fine.
         "#]])
-        .json()?;
-    let nodes = output["roots"][0]["parse"]["records"].as_array().unwrap();
-    let intents: Vec<_> = nodes
-        .iter()
-        .filter(|n| n["kind"] == "core.intent")
-        .collect();
+        .workspace()?;
+    let nodes = &output.roots[0].parse.records;
+    let intents: Vec<_> = nodes.iter().filter(|n| n.kind == "core.intent").collect();
     assert_eq!(intents.len(), 2);
     assert!(
         intents
             .iter()
-            .all(|n| n["context"] == "core.requirement-body")
+            .all(|n| n.context.as_deref() == Some("core.requirement-body"))
     );
-    assert!(intents[0]["end"].as_u64() < intents[1]["start"].as_u64());
+    assert!(intents[0].end < intents[1].start);
     Ok(())
 }
 
@@ -472,13 +465,8 @@ fn requirement_body_must_be_braced_and_use_paragraph_boundaries() -> Result<()> 
             core.spec-requirement legacy
                 | req legacy ''Missing braces.''
         "#]])
-        .json()?;
-    let files: Vec<_> = output["diagnostics"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|d| d["file"].as_str().unwrap())
-        .collect();
+        .workspace()?;
+    let files: Vec<_> = output.diagnostics.iter().map(|d| d.file.as_str()).collect();
     assert_eq!(
         files,
         [

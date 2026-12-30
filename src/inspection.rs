@@ -1,53 +1,10 @@
 //! One immutable project snapshot shared by the CLI and Meta.
-use crate::{example, guest, paragraphs, project::Project};
+use crate::{guest, paragraphs, project::Project};
 use anyhow::{Context, Result};
-use serde::Serialize;
+pub use bloom_cli_sdk::Inspection;
+use bloom_cli_sdk::{Issue, Root, StartPage};
 use std::sync::Arc;
-use std::{collections::BTreeMap, fs, path::PathBuf};
-
-#[derive(Default, Serialize)]
-pub struct Inspection {
-    start_page: Option<StartPage>,
-    directories: Vec<String>,
-    files: BTreeMap<String, String>,
-    pub outlines: Arc<guest::outlines::Index>,
-    roots: Vec<Root>,
-    declarations: Vec<Arc<example::Record>>,
-    pub diagnostics: Vec<Issue>,
-}
-
-#[derive(Serialize)]
-struct StartPage {
-    address: String,
-    path: String,
-    target: Option<usize>,
-    error: Option<String>,
-}
-
-#[derive(Serialize)]
-struct Root {
-    file: String,
-    line: usize,
-    start: usize,
-    end: usize,
-    first: usize,
-    count: usize,
-    parse: example::Parse,
-}
-
-#[derive(Serialize)]
-pub struct Issue {
-    file: String,
-    line: usize,
-    #[serde(flatten)]
-    diagnostic: example::Diagnostic,
-}
-
-impl Inspection {
-    pub fn valid(&self) -> bool {
-        self.roots.iter().all(|r| r.parse.valid)
-    }
-}
+use std::{fs, path::PathBuf};
 
 impl Project {
     pub fn sources(&self, include_bloom: bool) -> Result<Inspection> {
@@ -115,7 +72,8 @@ impl Project {
                 .and_then(|e| e.to_str())
                 .and_then(|ext| self.catalog.provider_for(ext))
             {
-                outlines.add(
+                guest::outlines::add(
+                    &mut outlines,
                     self.catalog.clone(),
                     self.runtime.clone(),
                     &file,

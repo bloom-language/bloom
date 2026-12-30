@@ -8,10 +8,10 @@ wit_bindgen::generate!({
 pub use exports::bloom::flora::kinds_and_contexts::*;
 
 pub use bloom::flora::construction::{
-    BloomContext, ContextId, Declaration, Diagnostic, Outline, OutlineId, OutlineLabel,
-    OutlineProviderId, SelectorStep, Severity, Source, Span, TokenHighlight, VocabularyKind,
+    Attachment, AttachmentKind, BloomContext, ContextId, Declaration, Diagnostic, Outline,
+    OutlineFingerprints, OutlineId, OutlineLabel, OutlineProviderId, SelectorStep, Severity,
+    Source, Span, TokenHighlight, VocabularyKind,
 };
-pub use serde_json::{Value, json};
 
 impl VocabularyKind {
     pub fn qualified(id: &str) -> Result<Self, String> {
@@ -47,7 +47,10 @@ impl Buds {
 
 pub enum Property {
     Outline(OutlineId),
-    Data(Value),
+    Text(String),
+    Bool(bool),
+    Number(serde_json::Number),
+    Null,
     Declaration(Declaration),
     Local(Instance),
     List(Vec<Property>),
@@ -57,7 +60,16 @@ impl Property {
     fn build(self) -> PropertyValue {
         match self {
             Self::Outline(id) => PropertyValue::OutlineRef(id),
-            Self::Data(value) => PropertyValue::Json(value.to_string()),
+            Self::Text(value) => {
+                PropertyValue::Json(serde_json::to_string(&value).expect("strings serialize"))
+            }
+            Self::Bool(value) => {
+                PropertyValue::Json(serde_json::to_string(&value).expect("booleans serialize"))
+            }
+            Self::Number(value) => {
+                PropertyValue::Json(serde_json::to_string(&value).expect("numbers serialize"))
+            }
+            Self::Null => PropertyValue::Json(serde_json::to_string(&()).expect("unit serializes")),
             Self::Declaration(d) => PropertyValue::DeclarationRef(Child::Wrapped(d)),
             Self::Local(d) => PropertyValue::DeclarationRef(d.local()),
             Self::List(items) => {
@@ -94,8 +106,7 @@ pub struct Instance {
     pub children: Buds,
     pub syntax: Vec<SyntaxElement>,
     pub diagnostics: Vec<Diagnostic>,
-    pub properties: Value,
-    pub extra_properties: Vec<(String, Property)>,
+    pub properties: Vec<(String, Property)>,
     pub partial: bool,
 }
 
@@ -109,8 +120,7 @@ impl Instance {
             children: Buds::default(),
             syntax: vec![],
             diagnostics: vec![],
-            properties: json!({}),
-            extra_properties: vec![],
+            properties: vec![],
             partial: false,
         }
     }
@@ -141,16 +151,10 @@ impl GuestFloraDeclaration for Exported {
     }
     fn properties(&self) -> Result<Vec<(String, PropertyValue)>, String> {
         let mut d = self.0.borrow_mut();
-        let mut fields = vec![];
-        for (key, value) in d.properties.as_object().ok_or("Expected property object")? {
-            fields.push((key.clone(), PropertyValue::Json(value.to_string())));
-        }
-        fields.extend(
-            d.extra_properties
-                .drain(..)
-                .map(|(key, v)| (key, v.build())),
-        );
-        Ok(fields)
+        Ok(d.properties
+            .drain(..)
+            .map(|(key, v)| (key, v.build()))
+            .collect())
     }
     fn syntax(&self) -> Vec<SyntaxElement> {
         std::mem::take(&mut self.0.borrow_mut().syntax)
@@ -245,6 +249,6 @@ macro_rules! export_flora {
             type OutlineProvider = $crate::Provider;
             fn create() -> $crate::Flora { $crate::Flora::new($vocabulary) }
         }
-        $crate::export!(Component with_types_in bloom_sdk);
+        $crate::export!(Component with_types_in bloom_flora_sdk);
     };
 }

@@ -11,6 +11,19 @@ pub struct Parser<'a> {
 }
 
 impl<'a> Parser<'a> {
+    /// Keep the items parsed so far even when the declaration is partial.
+    pub fn list_property(
+        &mut self,
+        name: &str,
+        parse: impl FnOnce(&mut Self, &mut Vec<Property>) -> Result<(), String>,
+    ) -> Result<(), String> {
+        let mut items = vec![];
+        let result = parse(self, &mut items);
+        self.instance
+            .properties
+            .push((name.into(), Property::List(items)));
+        result
+    }
     pub(crate) fn run(
         bloom: &'a BloomContext,
         input: &'a Source,
