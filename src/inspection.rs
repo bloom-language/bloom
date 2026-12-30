@@ -1,15 +1,25 @@
 //! One immutable project snapshot shared by the CLI and Meta.
-use crate::{guest, paragraphs, project::Project};
+use crate::{
+    guest::{self, Target},
+    paragraphs,
+    project::Project,
+};
 use anyhow::{Context, Result};
-pub use bloom_cli_sdk::Inspection;
+use bloom_cli_sdk::Inspection;
+
+pub struct Snapshot {
+    pub output: Inspection,
+    pub workspace: Arc<guest::outlines::Workspace>,
+}
+use bloom_cli_sdk::outlines::RegionMode;
 use bloom_cli_sdk::{Issue, Root, StartPage};
 use std::sync::Arc;
 use std::{fs, path::PathBuf};
 
 impl Project {
-    pub fn sources(&self, include_bloom: bool) -> Result<Inspection> {
+    pub fn sources(&self, include_bloom: bool) -> Result<Snapshot> {
         let mut output = Inspection::default();
-        let mut outlines = guest::outlines::Index::default();
+        let mut workspace = guest::outlines::Workspace::default();
         let mut files = Vec::<PathBuf>::new();
         let top = self.src.clone();
         let target = self.root.join("target");
@@ -73,7 +83,7 @@ impl Project {
                 .and_then(|ext| self.catalog.provider_for(ext))
             {
                 guest::outlines::add(
-                    &mut outlines,
+                    &mut workspace,
                     self.catalog.clone(),
                     self.runtime.clone(),
                     &file,
@@ -83,13 +93,19 @@ impl Project {
             }
             output.files.insert(file, source);
         }
-        output.outlines = Arc::new(outlines);
-        Ok(output)
+        output.outlines = workspace.index.clone();
+        Ok(Snapshot {
+            output,
+            workspace: Arc::new(workspace),
+        })
     }
 
-    pub fn inspect(&self) -> Result<Inspection> {
+    pub fn inspect(&self) -> Result<Snapshot> {
         // Discover every outline before evaluating any declaration property.
-        let mut output = self.sources(true)?;
+        let Snapshot {
+            mut output,
+            workspace,
+        } = self.sources(true)?;
         let address = self.start_page.as_deref().unwrap_or("/");
         let (path, selector) = address
             .split_once('#')
@@ -119,50 +135,144 @@ impl Project {
         });
         let mut offset = 0;
         for (file, source) in &output.files {
-            if !file.ends_with(".bloom") {
+            let regions = regions(file, source, &output.outlines)?;
+            if regions.is_empty() {
                 continue;
             }
             let newlines: Vec<_> = source.match_indices('\n').map(|(i, _)| i).collect();
             let line = |start: usize| newlines.partition_point(|i| *i < start) + 1;
-            let file_view = guest::View::new(source);
-            for r in paragraphs::ranges(source) {
-                let (range, mut parse) = guest::analyze(
-                    self.catalog.clone(),
-                    self.runtime.clone(),
-                    file_view.slice(r)?,
-                    None,
-                    offset,
-                    &output.outlines,
-                )
-                .with_context(|| format!("Parsing {file}"))?;
-                offset += parse.records.len() as u32;
-                for mut diagnostic in parse.diagnostics.clone() {
-                    let at = if diagnostic.generated.is_none() {
-                        diagnostic.start += range.start;
-                        diagnostic.end += range.start;
-                        diagnostic.start
-                    } else {
-                        range.start
-                    };
-                    output.diagnostics.push(Issue {
+
+            for Region {
+                ranges: body,
+                owner,
+                mode,
+            } in regions
+            {
+                let invalid;
+                let (slices, target) = match mode {
+                    None => (body, Target::Standalone),
+                    Some(RegionMode::Paragraphs) => (body, Target::Paragraph),
+                    Some(RegionMode::Invalid(message)) => (body, Target::Invalid(message)),
+                    Some(RegionMode::Selected(span)) => {
+                        let selector = &source[span.clone()];
+                        invalid = guest::selector_error(&self.catalog, selector);
+                        if let Some(message) = &invalid {
+                            (vec![span.clone()], Target::Invalid(message))
+                        } else {
+                            (body, Target::Selected(selector))
+                        }
+                    }
+                };
+                let body: String = slices.iter().map(|r| &source[r.clone()]).collect();
+                let view = guest::View::new(&body);
+                let mut pending = Vec::new();
+                if matches!(target, Target::Invalid(_)) {
+                    pending.push(0..body.len());
+                } else {
+                    pending = paragraphs::ranges(&body);
+                    pending.reverse();
+                }
+                while let Some(input) = pending.pop() {
+                    let (range, mut parse) = guest::analyze(
+                        self.catalog.clone(),
+                        self.runtime.clone(),
+                        view.slice(input.clone())?,
+                        target,
+                        offset,
+                        &workspace,
+                    )
+                    .with_context(|| format!("Parsing {file}"))?;
+                    if matches!(target, Target::Selected(_)) && range.end < input.end {
+                        anyhow::ensure!(range.end > input.start, "Empty declaration in {file}");
+                        let rest = body[range.end..input.end].trim_start();
+                        if !rest.is_empty() {
+                            pending.push(input.end - rest.len()..input.end);
+                        }
+                    }
+                    let source_ranges = bloom_cli_sdk::source_ranges(&slices, range)?;
+                    let start = source_ranges[0].start;
+                    let end = source_ranges.last().unwrap().end;
+                    offset += parse.records.len() as u32;
+                    for mut diagnostic in parse.diagnostics.clone() {
+                        let at = if diagnostic.generated.is_none() {
+                            let spans = bloom_cli_sdk::source_ranges(
+                                &source_ranges,
+                                diagnostic.start..diagnostic.end,
+                            )?;
+                            diagnostic.start = spans[0].start;
+                            diagnostic.end = spans.last().unwrap().end;
+                            diagnostic.start
+                        } else {
+                            start
+                        };
+                        output.diagnostics.push(Issue {
+                            file: file.clone(),
+                            line: line(at),
+                            diagnostic,
+                        });
+                    }
+                    let first = output.declarations.len();
+                    output.declarations.append(&mut parse.declarations);
+                    output.roots.push(Root {
+                        owner,
                         file: file.clone(),
-                        line: line(at),
-                        diagnostic,
+                        line: line(start),
+                        start,
+                        end,
+                        source_ranges,
+                        first,
+                        count: output.declarations.len() - first,
+                        parse,
                     });
                 }
-                let first = output.declarations.len();
-                output.declarations.append(&mut parse.declarations);
-                output.roots.push(Root {
-                    file: file.clone(),
-                    line: line(range.start),
-                    start: range.start,
-                    end: range.end,
-                    first,
-                    count: output.declarations.len() - first,
-                    parse,
+            }
+        }
+        Ok(Snapshot { output, workspace })
+    }
+}
+
+struct Region<'a> {
+    ranges: Vec<std::ops::Range<usize>>,
+    owner: Option<usize>,
+    mode: Option<&'a RegionMode>,
+}
+
+// Outline traversal is preorder, whereas declarations follow source order.
+fn regions<'a>(
+    file: &str,
+    source: &str,
+    index: &'a guest::outlines::Index,
+) -> Result<Vec<Region<'a>>> {
+    if file.ends_with(".bloom") {
+        return Ok(vec![Region {
+            ranges: std::iter::once(0..source.len()).collect(),
+            owner: None,
+            mode: None,
+        }]);
+    }
+    let mut regions = vec![];
+    if let Some(outline) = index.files.get(file) {
+        for (owner, item) in outline.items.iter().enumerate() {
+            // Embedded providers describe examples for browsing. Only
+            // the file provider contributes roots to the workspace.
+            if item.provider != outline.items[0].provider {
+                continue;
+            }
+            for region in &item.regions {
+                regions.push(Region {
+                    ranges: region.ranges.clone(),
+                    owner: Some(owner),
+                    mode: Some(&region.mode),
                 });
             }
         }
-        Ok(output)
     }
+    regions.sort_by_key(|r| r.ranges[0].start);
+    anyhow::ensure!(
+        regions
+            .windows(2)
+            .all(|pair| pair[0].ranges.last().unwrap().end <= pair[1].ranges[0].start),
+        "Overlapping declaration regions in {file}"
+    );
+    Ok(regions)
 }

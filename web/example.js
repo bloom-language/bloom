@@ -60,7 +60,7 @@ export function example(kind, snapshot) {
     status.textContent = parse.valid ? "Parsed" :
       parse.diagnostics.some(d => d.candidates.length) ? "Alternatives" : "Errors";
     const records = new Map(parse.records.map(d => [d.identity, d]));
-    const targets = showTree(tree, source, records, items[0], text, base, revealLine);
+    const targets = showTree(tree, source, records, items[0], text, base, revealLine, snapshot?.source_ranges);
     const history = [];
     function inspect(item) {
       showProperties(properties, item, records, targets, child => {
@@ -164,7 +164,7 @@ function numberedSource(source, line) {
   };
 }
 
-function showTree(tree, source, records, root, text, base, revealLine) {
+function showTree(tree, source, records, root, text, base, revealLine, ranges) {
   // Bloom uses UTF-8 bytes. Textarea selections count UTF-16 code units.
   const offsets = [0];
   let bytes = 0, units = 0;
@@ -177,6 +177,26 @@ function showTree(tree, source, records, root, text, base, revealLine) {
     previous = char;
     offsets[bytes] = units;
   }
+  // The parser sees consecutive slices without Rust comment markers.
+  // Selections span the physical lines, but paint only the retained bytes.
+  let local = 0;
+  const pieces = ranges?.map(({start, end}) => {
+    const piece = {start:local, end:local + end - start, delta:start - local};
+    local = piece.end;
+    return piece;
+  }) ?? [{start:0, end:bytes-base, delta:base}];
+  function project(start, end) {
+    const parts = [];
+    for (const piece of pieces) {
+      if (piece.end <= start && piece !== pieces.at(-1)) continue;
+      if (piece.start >= end && start !== end) break;
+      const from = offsets[piece.delta + Math.max(piece.start, start)];
+      const to = offsets[piece.delta + Math.min(piece.end, end)];
+      parts.push([from, to]);
+      if (piece.end >= end) break;
+    }
+    return parts;
+  }
   const targets = new Map();
   const colors = [];
   function row(label, depth, start, end, classes) {
@@ -188,7 +208,8 @@ function showTree(tree, source, records, root, text, base, revealLine) {
     span.textContent = start + "–" + end;
     span.title = "UTF-8 byte range, end exclusive";
     button.append(span);
-    const from = offsets[base + start], to = offsets[base + end];
+    const parts = project(start, end);
+    const from = parts[0][0], to = parts.at(-1)[1];
     button.title = source.value.slice(from, Math.min(from + 100, to));
     button.onclick = () => {
       tree.querySelector(".active")?.classList.remove("active");
@@ -213,7 +234,9 @@ function showTree(tree, source, records, root, text, base, revealLine) {
       if (s.embedded) visit(records.get(s.embedded), start+s.start, depth+1, alternative);
       else {
         row(s.capture, depth+1, start+s.start, start+s.end, "token");
-        if (!alternative) colors.push([offsets[base+start+s.start], offsets[base+start+s.end], s.capture]);
+        if (!alternative) {
+          for (const [from,to] of project(start+s.start, start+s.end)) colors.push([from,to,s.capture]);
+        }
       }
     }
     for (const id of item.alternatives) visit(records.get(id), start, depth+1, true);

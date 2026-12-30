@@ -2,87 +2,101 @@
 use std::ops::Range;
 
 pub fn ranges(text: &str) -> Vec<Range<usize>> {
-    let mut result = vec![];
+    scan(text, false).collect()
+}
+
+/// Possible boundaries within a selected section. Only a complete flora
+/// reading can end a declaration early at one of these positions.
+pub fn candidates(text: &str) -> impl Iterator<Item = Range<usize>> + '_ {
+    scan(text, true)
+}
+
+fn scan(text: &str, sequence: bool) -> impl Iterator<Item = Range<usize>> + '_ {
     let mut cursor = 0;
-    while cursor < text.len() {
-        let rest = text[cursor..].trim_start();
-        if rest.is_empty() {
-            break;
-        }
-        cursor = text.len() - rest.len();
-        if rest.starts_with("//") && !rest.starts_with("///") {
-            cursor += rest.find('\n').unwrap_or(rest.len());
-            continue;
-        }
-        let start = cursor;
-        let baseline = text[..start].rsplit('\n').next().unwrap().len();
-        let mut stack = vec![];
-        let mut end = start;
-        let mut first = true;
+    std::iter::from_fn(move || {
         while cursor < text.len() {
-            let rest = &text[cursor..];
-            let c = rest.as_bytes()[0];
-            if c == b'\n' {
-                let next = rest.trim_start_matches([' ', '\t', '\n', '\r']);
-                let gap = &rest[..rest.len() - next.len()];
-                cursor = text.len() - next.len();
-                let indent = gap.rsplit('\n').next().unwrap().len();
-                if stack.is_empty()
-                    && (indent < baseline
-                        || (gap.bytes().filter(|&b| b == b'\n').count() > 1 && indent == baseline))
-                {
-                    break;
-                }
-                first = true;
-                continue;
+            let rest = text[cursor..].trim_start();
+            if rest.is_empty() {
+                break;
             }
-            if c.is_ascii_whitespace() {
-                cursor += 1;
-                continue;
-            }
-            if rest.starts_with("//") {
+            cursor = text.len() - rest.len();
+            if rest.starts_with("//") && !rest.starts_with("///") {
                 cursor += rest.find('\n').unwrap_or(rest.len());
-                if cursor > start && end == start {
-                    end = cursor
-                }
                 continue;
             }
-            if first && rest.starts_with(":::") {
-                cursor += rest.find('\n').unwrap_or(rest.len());
-                while cursor < text.len() {
-                    cursor += 1;
-                    let line = text[cursor..].split('\n').next().unwrap();
-                    cursor += line.len();
-                    if line
-                        .trim()
-                        .strip_prefix(":::")
-                        .is_some_and(|s| s.trim().is_empty() || s.trim_start().starts_with("//"))
+            let start = cursor;
+            let baseline = text[..start].rsplit('\n').next().unwrap().len();
+            let mut stack = vec![];
+            let mut end = start;
+            let mut first = true;
+            while cursor < text.len() {
+                let rest = &text[cursor..];
+                let c = rest.as_bytes()[0];
+                if c == b'\n' {
+                    let next = rest.trim_start_matches([' ', '\t', '\n', '\r']);
+                    let gap = &rest[..rest.len() - next.len()];
+                    cursor = text.len() - next.len();
+                    let indent = gap.rsplit('\n').next().unwrap().len();
+                    if stack.is_empty()
+                        && (sequence
+                            || indent < baseline
+                            || (gap.bytes().filter(|&b| b == b'\n').count() > 1
+                                && indent == baseline))
                     {
                         break;
                     }
+                    first = true;
+                    continue;
                 }
-            } else if let Some(len) = literal(rest) {
-                cursor += len;
-            } else {
-                match c {
-                    b'(' => stack.push(b')'),
-                    b'[' => stack.push(b']'),
-                    b'{' => stack.push(b'}'),
-                    b')' | b']' | b'}' => {
-                        stack.pop();
+                if c.is_ascii_whitespace() {
+                    cursor += 1;
+                    continue;
+                }
+                if rest.starts_with("//") {
+                    cursor += rest.find('\n').unwrap_or(rest.len());
+                    if cursor > start && end == start {
+                        end = cursor
                     }
-                    _ => {}
+                    continue;
                 }
-                cursor += rest.chars().next().unwrap().len_utf8();
+                if first && rest.starts_with(":::") {
+                    cursor += rest.find('\n').unwrap_or(rest.len());
+                    while cursor < text.len() {
+                        cursor += 1;
+                        let line = text[cursor..].split('\n').next().unwrap();
+                        cursor += line.len();
+                        if line.trim().strip_prefix(":::").is_some_and(|s| {
+                            s.trim().is_empty() || s.trim_start().starts_with("//")
+                        }) {
+                            break;
+                        }
+                    }
+                } else if let Some(len) = literal(rest) {
+                    cursor += len;
+                } else {
+                    match c {
+                        b'(' => stack.push(b')'),
+                        b'[' => stack.push(b']'),
+                        b'{' => stack.push(b'}'),
+                        b')' | b']' | b'}' => {
+                            stack.pop();
+                        }
+                        _ => {}
+                    }
+                    cursor += rest.chars().next().unwrap().len_utf8();
+                }
+                first = false;
+                end = cursor;
+                if sequence && c == b'}' && stack.is_empty() {
+                    break;
+                }
             }
-            first = false;
-            end = cursor;
+            if end > start {
+                return Some(start..end);
+            }
         }
-        if end > start {
-            result.push(start..end)
-        }
-    }
-    result
+        None
+    })
 }
 
 fn literal(s: &str) -> Option<usize> {

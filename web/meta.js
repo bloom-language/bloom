@@ -167,7 +167,7 @@ function outline(path, selection) {
       ${escape(title)}${n.diagnostics.length ? '<b class="invalid">!</b>' : ""}${ordinal ? " #"+ordinal : ""}<small>${n.line}</small></a>`;
   }).join("");
   const declarations = workspace.roots.flatMap((root,i) => {
-    if (root.file !== path) return [];
+    if (root.file !== path || (item && root.owner !== index)) return [];
     const decl = workspace.declarations[root.first];
     return [link("declaration",i,`${decl.name ?? decl.kind} · line ${root.line}`)];
   }).join("");
@@ -175,7 +175,7 @@ function outline(path, selection) {
   if (item) {
     regions.push({title:"Whole item",range:item});
     if (item.name_span) regions.push({title:"Name",range:item.name_span});
-    for (const a of item.attachments) regions.push({title:a.kind,range:a.range});
+    for (const a of item.attachments) regions.push({title:a.kind.replaceAll("-", " "),range:a.range});
     for (const d of item.diagnostics) regions.push({title:d.level+" · "+d.message,range:d.range,level:d.level});
   }
   const bytes = new TextEncoder().encode(source);
@@ -202,6 +202,7 @@ function outline(path, selection) {
       ${error || (!item && index) ? `<p class="invalid">${escape(error || "Unknown outline item")}</p>` : ""}
       <div class="outline-items">${rows || declarations || "No outline available"}</div>
       ${item ? `<div class="outline-meta"><h2>Selector</h2><code>${escape(selectorText(item.selector)||"File root")}</code>
+        ${declarations ? `<div class="section-declarations"><h2>Declarations</h2>${declarations}</div>` : ""}
         ${regions.length>1 ? `<div class="regions"><h2>Source ranges</h2>${regions.map(r =>
           `<button class="${r.level==="error"?"invalid":""}">${escape(r.title)} <small>${r.range.start}–${r.range.end}</small></button>`).join("")}</div>` : ""}
         <details><summary>Hashes and source range</summary>
@@ -252,6 +253,13 @@ function render() {
     const items = workspace.declarations.slice(root.first, root.first + root.count);
     const { kind, name } = items[0];
     main.innerHTML = heading(link("workspace","","Declarations") + " / " + (kind === "error" ? "Error" : link("kind",kind)), name ?? "Anonymous");
+    if (root.owner != null) {
+      const owner = workspace.outlines[root.file].items[root.owner];
+      const back = document.createElement("a");
+      back.href = "#/outline/" + encodeURIComponent(root.file) + "/" + root.owner;
+      back.textContent = "In " + (owner.name?.join("::") || root.file);
+      main.append(back);
+    }
     main.append(example(kind, {...root, items, text:workspace.files[root.file]}));
   } else if (!type || type === "flora" && (!key || flora.includes(key))) {
     const owners = key ? [key] : flora;

@@ -23,6 +23,17 @@ fn property_resolves_nested_rust_in_the_same_snapshot() -> Result<()> {
         node.selector,
         result.outline("z.rs#mod[storage]/fn[load]")?.selector
     );
+    let properties = &result.declarations[0].properties;
+    assert_eq!(properties["kind"].as_str(), Some("fn"));
+    assert_eq!(properties["name"].as_str(), Some("load"));
+    assert_eq!(
+        properties["content hash"].as_str(),
+        Some(node.content_hash.as_str())
+    );
+    assert_eq!(
+        properties["parent"].as_outline().unwrap().resolution,
+        Resolution::Resolved { target: 1 }
+    );
     assert_eq!(node.provider, "rust.file");
     assert_eq!(node.line, 3);
     assert_eq!(node.selector, field.address.selector);
@@ -92,6 +103,25 @@ outline broken.rs"#,
             .unwrap()
     };
     let resolve = |i| result.outlines.follow(target(i));
+    let root = &result.declarations[0].properties;
+    assert!(!root.contains_key("parent"));
+    assert!(target(0).address.selector.is_empty());
+    let children = root["children"].as_list().unwrap();
+    assert_eq!(children.len(), 2);
+    for (i, child) in children.iter().enumerate() {
+        let address = &child.as_outline().unwrap().address;
+        assert_eq!(address.selector[0].ordinal, Some(i as u32 + 1));
+        assert_eq!(
+            result.outlines.resolve(&address.path, &address.selector)?,
+            i + 1
+        );
+    }
+    for i in [1, 3, 4] {
+        assert_eq!(
+            result.declarations[i].properties["lookup error"].as_str(),
+            Some(resolve(i).unwrap_err().to_string().as_str())
+        );
+    }
     assert_eq!(resolve(0)?.parent, None);
     assert!(resolve(1).unwrap_err().to_string().contains("Ambiguous"));
     assert_eq!(resolve(2)?.selector[0].ordinal, Some(2));
@@ -335,5 +365,38 @@ fn markdown_delegates_only_contiguous_rust_and_preserves_crlf() -> Result<()> {
         &source[functions[1].start..functions[1].end],
         "fn second() {}"
     );
+    Ok(())
+}
+
+#[test]
+fn occurrences_cross_from_markdown_into_rust_and_back() -> Result<()> {
+    let project = BloomFixture::new()
+        .flora(["markdown", "rust", "demo"])
+        .file("guide.md", "# Guide\n\n```rust\nfn load() {}\n```\n")
+        .file("links.bloom", "outline guide.md heading[Guide] code[rust]")
+        .build()?;
+    let first = project.run(["inspect"])?.expect_success().workspace()?;
+    let fence = &first.declarations[0].properties;
+    let embedded = fence["children"].as_list().unwrap()[0]
+        .as_outline()
+        .unwrap();
+    let rust = first.outlines.follow(embedded)?;
+    assert_eq!(rust.provider, "rust.file");
+    let selector = format!(
+        "outline guide.md heading[Guide] code[rust] {}[#{}]",
+        rust.kind, rust.identity_hash
+    );
+    project.write("links.bloom", &format!("{selector}\n\n{selector} fn[load]"))?;
+    let next = project.run(["inspect"])?.expect_success().workspace()?;
+    let root = &next.declarations[0].properties;
+    let function = &next.declarations[1].properties;
+    assert_eq!(root["target"].as_outline(), Some(embedded));
+    assert_eq!(root["parent"].as_outline(), fence["target"].as_outline());
+    assert_eq!(function["parent"].as_outline(), Some(embedded));
+    assert_eq!(
+        function["target"].as_outline(),
+        root["children"].as_list().unwrap()[0].as_outline()
+    );
+    assert_eq!(function["name"].as_str(), Some("load"));
     Ok(())
 }

@@ -8,9 +8,10 @@ wit_bindgen::generate!({
 pub use exports::bloom::flora::kinds_and_contexts::*;
 
 pub use bloom::flora::construction::{
-    Attachment, AttachmentKind, BloomContext, ContextId, Declaration, Diagnostic, Outline,
-    OutlineFingerprints, OutlineId, OutlineLabel, OutlineProviderId, SelectorStep, Severity,
-    Source, Span, TokenHighlight, VocabularyKind,
+    Attachment, AttachmentKind, BloomContext, ContextId, Declaration, DeclarationRegion,
+    Diagnostic, Outline, OutlineContent, OutlineFingerprints, OutlineId, OutlineLabel,
+    OutlineProviderId, RegionMode, SelectorStep, Severity, Source, Span, TokenHighlight,
+    VocabularyKind,
 };
 
 impl VocabularyKind {
@@ -174,6 +175,8 @@ impl GuestFloraDeclaration for Exported {
     }
 }
 
+#[cfg(feature = "pulldown-cmark")]
+pub mod directives;
 mod outline;
 mod parser;
 pub use outline::*;
@@ -245,7 +248,7 @@ macro_rules! export_flora {
             type PropertyObject = $crate::Fields;
             type Flora = $crate::Vocabulary;
             type Kind = $crate::Definition;
-            type FloraOutline = $crate::OutlineNode;
+            type FloraOutlineContent = $crate::OutlineNode;
             type OutlineProvider = $crate::Provider;
             fn create() -> $crate::Flora { $crate::Flora::new($vocabulary) }
         }

@@ -22,6 +22,7 @@ struct Section {
     title: String,
     name_span: Option<Span>,
     children: Vec<OutlineNode>,
+    regions: Vec<DeclarationRegion>,
 }
 
 fn span(range: Range<usize>) -> Span {
@@ -43,6 +44,7 @@ fn close_sections(
         let name = (!section.title.is_empty()).then_some(section.title);
         let mut node = OutlineNode::new("heading", name, input.slice(span(section.start..end))?);
         node.name_span = section.name_span;
+        node.regions = section.regions;
         for child in section.children {
             node.push(child);
         }
@@ -63,13 +65,37 @@ fn document(bloom: &BloomContext, input: &Source) -> Result<OutlineNode, String>
     let mut root = OutlineNode::new("document", None, input.clone());
     let text = input.text();
     let mut stack = vec![];
-    let mut events = Markdown::new(&text).into_offset_iter();
+    let (masked, regions) = directives::extract(&text);
+    let mut regions = regions.into_iter().peekable();
+    let mut assign = |stack: &mut Vec<Section>, root: &mut OutlineNode, before: usize| {
+        while regions
+            .peek()
+            .is_some_and(|r| (r.ranges[0].start as usize) < before)
+        {
+            let mut r = regions.next().unwrap();
+            if let Some(section) = stack.last_mut() {
+                for range in &mut r.ranges {
+                    range.start -= section.start as u32;
+                    range.end -= section.start as u32;
+                }
+                if let RegionMode::Selected(selector) = &mut r.mode {
+                    selector.start -= section.start as u32;
+                    selector.end -= section.start as u32;
+                }
+                section.regions.push(r);
+            } else {
+                root.regions.push(r);
+            }
+        }
+    };
+    let mut events = Markdown::new(&masked).into_offset_iter();
     // Container blocks can contain examples of entire documents. Their
     // headings must never terminate a section of the enclosing document.
     let mut depth = 0;
     while let Some((event, range)) = events.next() {
         match event {
             Event::Start(Tag::Heading { level, .. }) if depth == 0 => {
+                assign(&mut stack, &mut root, range.start);
                 let level = level as u8;
                 close_sections(input, &mut root, &mut stack, level, range.start)?;
                 let mut title = String::new();
@@ -90,6 +116,7 @@ fn document(bloom: &BloomContext, input: &Source) -> Result<OutlineNode, String>
                     title,
                     name_span: extent.map(|r| span(r.start - range.start..r.end - range.start)),
                     children: vec![],
+                    regions: vec![],
                 });
             }
             Event::Start(Tag::CodeBlock(CodeBlockKind::Fenced(info))) if depth == 0 => {
@@ -133,6 +160,7 @@ fn document(bloom: &BloomContext, input: &Source) -> Result<OutlineNode, String>
             _ => {}
         }
     }
+    assign(&mut stack, &mut root, usize::MAX);
     close_sections(input, &mut root, &mut stack, 0, text.len())?;
     Ok(root)
 }

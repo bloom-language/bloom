@@ -252,7 +252,7 @@ interface graph {
     /// The address of an implementation item that a verifier can inspect.
     record outline-id {
         /// File whose outline contains the item.
-        path: path,
+        path: string,
         /// From root to leaf. An empty selector identifies the file root.
         selector: list<selector-step>,
     }
@@ -260,28 +260,20 @@ interface graph {
     /// One step from a parent outline item to a child.
     record selector-step {
         /// A language-defined kind, such as `fn` in a Rust outline.
-        kind: selector-kind,
+        kind: string,
         /// The description under the label, e.g. `foo` in `fn[foo]`
         label: outline-label,
         /// One-based occurrence when siblings share the same kind and label.
-        ordinal: option<u64>,
+        ordinal: option<u32>,
     }
 
-    record selector-kind {
-        text: string
-    }
-
-    /// How trust-but-verify identifies an outline item within its kind.
+    /// How Bloom identifies an outline item within its kind.
     variant outline-label {
         /// The parts of the item's name, in order.
         named(list<string>),
 
         /// The identity hash of an anonymous item.
-        hash(hash),
-    }
-
-    record hash {
-        text: string
+        hash(string),
     }
 
     /// One authored directive option; interpretation belongs to the target.
@@ -360,7 +352,7 @@ interface rendering {
 /// Host-owned lookup and inspection, independent of flora resource types.
 interface inspection {
     use identity.{fresh-id};
-    use graph.{path, json, declaration-name, criterion-name, link-option};
+    use graph.{path, json, declaration-name, criterion-name, link-option, outline-id};
 
     variant lookup-error {
         missing(string),
@@ -406,14 +398,31 @@ interface inspection {
         %own: string,
         structural: string,
     }
-    enum attachment-kind { comment, annotation }
+    /// Shallow declaration bodies, relative to this outline item's input.
+    /// Invalid regions point at the offending directive line.
+    /// Selected points at the flora or kind name in the same source.
+    variant region-mode { paragraphs, selected(span), invalid(string) }
+    /// Concatenate the ordered, non-overlapping slices verbatim. Omissions
+    /// between slices (such as comment prefixes) stay in the original file.
+    record declaration-region { ranges: list<span>, mode: region-mode }
+
+    enum attachment-kind { comment, annotation, standalone-comment }
     record attachment { kind: attachment-kind, range: span }
 
-    /// A subtree has no file address until attached to a workspace tree.
+    /// One occurrence in the assembled workspace. Only file roots lack a parent.
     resource outline {
+        id: func() -> outline-id;
+        content: func() -> outline-content;
+        children: func() -> list<outline>;
+        parent: func() -> option<outline>;
+    }
+
+    /// Provider output independent of workspace placement.
+    resource outline-content {
         /// All ranges are local to input(). Diagnostics exclude children.
         name-span: func() -> option<span>;
         attachments: func() -> list<attachment>;
+        declaration-regions: func() -> list<declaration-region>;
         diagnostics: func() -> list<diagnostic>;
         /// Absent when the provider offers only exact source inspection.
         fingerprints: func() -> option<outline-fingerprints>;
@@ -422,8 +431,7 @@ interface inspection {
         kind: func() -> string;
         name: func() -> option<list<string>>;
         input: func() -> source;
-        children: func() -> result<list<outline>, string>;
-        clone: func() -> outline;
+        children: func() -> result<list<outline-content>, string>;
     }
 
     /// An immutable view. Byte zero is the beginning of this view.
@@ -493,7 +501,9 @@ interface inspection {
     /// Scoped to the current candidate or declaration. Recursive calls
     /// receive their own scope. Discarded attempts cannot publish entries.
     resource bloom-context {
-        outline-source: func(provider: outline-provider-id, input: borrow<source>) -> result<outline, string>;
+        outline-source: func(provider: outline-provider-id, input: borrow<source>) -> result<outline-content, string>;
+        /// Lookup in the completed snapshot. Unavailable during outline construction.
+        resolve-outline: func(id: outline-id) -> result<outline, string>;
         context: func() -> option<context-id>;
         options: func() -> list<link-option>;
 
@@ -639,20 +649,21 @@ interface verification {
 
 /// The contexts and kinds a flora makes available to Bloom.
 interface kinds-and-contexts {
-    use inspection.{bloom-context, flora-name, context-id, context-name, source, outline, span, diagnostic, attachment, outline-fingerprints};
+    use inspection.{bloom-context, flora-name, context-id, context-name, source, outline-content, span, diagnostic, attachment, outline-fingerprints, declaration-region};
     use declarations.{flora-declaration};
     use directory.{directory};
     use graph.{node-id, link-option, option-name, natural-language};
 
-    variant flora-outline-child {
-        local(flora-outline),
-        wrapped(outline),
+    variant flora-outline-content-child {
+        local(flora-outline-content),
+        wrapped(outline-content),
     }
 
-    resource flora-outline {
+    resource flora-outline-content {
         /// All ranges are local to input(). Diagnostics exclude children.
         name-span: func() -> option<span>;
         attachments: func() -> list<attachment>;
+        declaration-regions: func() -> list<declaration-region>;
         diagnostics: func() -> list<diagnostic>;
         /// Absent when the provider offers only exact source inspection.
         fingerprints: func() -> option<outline-fingerprints>;
@@ -660,13 +671,13 @@ interface kinds-and-contexts {
         name: func() -> option<list<string>>;
         input: func() -> source;
         /// Returned once, in source order. Children use slices of this input.
-        children: func() -> list<flora-outline-child>;
+        children: func() -> list<flora-outline-content-child>;
     }
 
     resource outline-provider {
         name: func() -> string;
         extensions: func() -> list<string>;
-        outline-source: func(bloom: borrow<bloom-context>, input: borrow<source>) -> result<flora-outline, string>;
+        outline-source: func(bloom: borrow<bloom-context>, input: borrow<source>) -> result<flora-outline-content, string>;
     }
 
     /// Defines where declarations appear, what they constrain, and the values

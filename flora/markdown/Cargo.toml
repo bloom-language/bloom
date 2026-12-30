@@ -8,5 +8,5 @@ publish = false
 crate-type = ["cdylib"]
 
 [dependencies]
-bloom-flora-sdk = { version = "0.1.0", path = "../sdk" }
+bloom-flora-sdk = { version = "0.1.0", path = "../sdk", features = ["pulldown-cmark"] }
 pulldown-cmark = { version = "0.13", default-features = false }

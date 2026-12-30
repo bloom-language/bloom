@@ -162,6 +162,11 @@ pub struct StartPage {
 
 #[derive(Debug, Deserialize, Serialize)]
 pub struct Root {
+    /// Index of the enclosing outline item within this file, if any.
+    pub owner: Option<usize>,
+    /// Original file slices in parse order. Offsets in the parse refer to
+    /// their concatenation, while start..end encloses the physical text.
+    pub source_ranges: Vec<std::ops::Range<usize>>,
     pub file: String,
     pub line: usize,
     pub start: usize,
@@ -216,4 +221,51 @@ impl Element {
             _ => None,
         }
     }
+}
+
+impl Root {
+    /// Recover the exact input given to the declaration parser.
+    pub fn source(&self, file: &str) -> anyhow::Result<String> {
+        use anyhow::Context;
+        let mut text = String::new();
+        for r in &self.source_ranges {
+            text.push_str(file.get(r.clone()).context("Invalid source range")?);
+        }
+        Ok(text)
+    }
+}
+
+/// Project a half-open range in concatenated input back to physical file
+/// slices. A zero-width diagnostic at a join belongs to the following slice.
+pub fn source_ranges(
+    slices: &[std::ops::Range<usize>],
+    local: std::ops::Range<usize>,
+) -> anyhow::Result<Vec<std::ops::Range<usize>>> {
+    anyhow::ensure!(local.start <= local.end, "Reversed source range");
+    let mut offset = 0;
+    let mut result = Vec::new();
+    for (i, slice) in slices.iter().enumerate() {
+        let next = offset + slice.len();
+        if local.is_empty()
+            && (local.start < next || (local.start == next && i + 1 == slices.len()))
+        {
+            let pos = slice.start + (local.start - offset);
+            result.push(pos..pos);
+            break;
+        }
+        let start = local.start.max(offset);
+        let end = local.end.min(next);
+        if start < end {
+            result.push(slice.start + (start - offset)..slice.start + (end - offset));
+        }
+        offset = next;
+        if !local.is_empty() && offset >= local.end {
+            break;
+        }
+    }
+    anyhow::ensure!(
+        !result.is_empty() && (local.is_empty() || offset >= local.end),
+        "Range outside source"
+    );
+    Ok(result)
 }

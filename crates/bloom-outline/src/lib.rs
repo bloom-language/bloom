@@ -20,8 +20,16 @@ pub struct Item {
 
 #[derive(Debug)]
 pub struct Attachment {
-    pub annotation: bool,
+    pub kind: AttachmentKind,
     pub range: Range<usize>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AttachmentKind {
+    Annotation,
+    Comment,
+    /// Retained by the enclosing scope without a following item.
+    StandaloneComment,
 }
 
 impl Item {

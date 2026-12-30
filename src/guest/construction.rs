@@ -61,6 +61,7 @@ impl View {
 }
 
 struct Session {
+    workspace: Option<Arc<outlines::Workspace>>,
     runtime: Arc<Runtime>,
     next_declaration: AtomicU32,
     catalog: Arc<Catalog>,
@@ -162,11 +163,6 @@ impl Scope {
         }
     }
     fn select(&self, whole: View) -> Result<Live> {
-        let catalog = &self.session.catalog;
-        let ctx = context_name(self.context.as_ref().context("Missing context")?);
-        let Some(allowed) = catalog.contexts.get(&ctx) else {
-            return self.error(whole, format!("Unknown context #{ctx}"), vec![]);
-        };
         let text = whole.read();
         let mut input = whole.clone();
         let mut selector = None;
@@ -188,21 +184,22 @@ impl Scope {
                     vec![],
                 );
             }
-            let owner = selected.split('.').next().unwrap();
-            if !catalog.has_flora(owner) {
-                return self.error(whole.clone(), format!("Unknown flora: {owner}"), vec![]);
-            }
-            if selected.contains('.') && !catalog.kinds.contains_key(selected) {
-                return self.error(
-                    whole.clone(),
-                    format!("Unknown declaration kind: {selected}"),
-                    vec![],
-                );
+            if let Some(error) = selector_error(&self.session.catalog, selected) {
+                return self.error(whole, error, vec![]);
             }
             let start = text.len() - block.len() + body.len() - body.trim_start().len();
             input = whole.slice(start..start + body.trim().len())?;
             selector = Some(selected);
         }
+        self.reading(input, selector)
+    }
+
+    fn reading(&self, input: View, selector: Option<&str>) -> Result<Live> {
+        let catalog = &self.session.catalog;
+        let ctx = context_name(self.context.as_ref().context("Missing context")?);
+        let Some(allowed) = catalog.contexts.get(&ctx) else {
+            return self.error(input, format!("Unknown context #{ctx}"), vec![]);
+        };
         let mut complete = vec![];
         let mut partial = vec![];
         for id in &allowed.supported_by {
@@ -453,6 +450,21 @@ impl HostSource for State {
     }
 }
 impl HostBloomContext for State {
+    fn resolve_outline(
+        &mut self,
+        _: Resource<BloomContext>,
+        id: OutlineId,
+    ) -> Result<Result<Resource<outlines::Occurrence>, String>> {
+        let Some(workspace) = &self.frame()?.scope.session.workspace else {
+            return Ok(Err(
+                "Workspace outlines are not available during assembly".into()
+            ));
+        };
+        match workspace.resolve(id) {
+            Ok(node) => Ok(Ok(self.table.push(node)?)),
+            Err(e) => Ok(Err(e.to_string())),
+        }
+    }
     fn outline_source(
         &mut self,
         _: Resource<BloomContext>,
@@ -577,15 +589,36 @@ impl Live {
     }
 }
 
+pub fn selector_error(catalog: &Catalog, selected: &str) -> Option<String> {
+    let owner = selected.split('.').next().unwrap();
+    if !catalog.has_flora(owner) {
+        Some(format!("Unknown flora: {owner}"))
+    } else if selected.contains('.') && !catalog.kinds.contains_key(selected) {
+        Some(format!("Unknown declaration kind: {selected}"))
+    } else {
+        None
+    }
+}
+
+#[derive(Clone, Copy)]
+pub enum Target<'a> {
+    Exact(&'a str),
+    Standalone,
+    Paragraph,
+    Selected(&'a str),
+    Invalid(&'a str),
+}
+
 pub fn analyze(
     catalog: Arc<Catalog>,
     runtime: Arc<Runtime>,
     input: View,
-    target: Option<&str>,
+    target: Target<'_>,
     offset: u32,
-    outlines: &outlines::Index,
+    workspace: &Arc<outlines::Workspace>,
 ) -> Result<(Range<usize>, example::Parse)> {
     let session = Arc::new(Session {
+        workspace: Some(workspace.clone()),
         catalog,
         runtime,
         next_declaration: AtomicU32::new(1),
@@ -594,18 +627,39 @@ pub fn analyze(
     let scope = Scope {
         session,
         depth: 0,
-        context: target.is_none().then(|| ContextId {
+        context: (!matches!(target, Target::Exact(_))).then(|| ContextId {
             flora: "core".into(),
             name: "top-level".into(),
         }),
     };
     let root = match target {
-        Some(id) => scope.exact(input, id)?,
-        None => scope.select(input)?,
+        Target::Exact(id) => scope.exact(input, id)?,
+        Target::Standalone => scope.select(input)?,
+        Target::Paragraph => scope.reading(input, None)?,
+        Target::Invalid(message) => scope.error(input, message, vec![])?,
+        Target::Selected(selector) => {
+            // Try balanced prefixes in source order. Retain recovery only
+            // when no prefix has a complete interpretation.
+            let mut selected = None;
+            for r in paragraphs::candidates(input.read()) {
+                if r.end == input.read().len() {
+                    break;
+                }
+                let candidate = scope.reading(input.slice(0..r.end)?, Some(selector))?;
+                if !candidate.partial || candidate.alternatives.iter().any(|a| !a.partial) {
+                    selected = Some(candidate);
+                    break;
+                }
+            }
+            match selected {
+                Some(candidate) => candidate,
+                None => scope.reading(input, Some(selector))?,
+            }
+        }
     };
     let range = root.input.range.clone();
     let mut snapshot = Snapshot {
-        outlines,
+        outlines: &workspace.index,
         offset,
         ids: BTreeMap::new(),
         visited: BTreeSet::new(),
@@ -819,6 +873,7 @@ mod tests {
         let paths = crate::components::build(&["core", "rust", "mermaid", "demo"])?;
         let (catalog, runtime) = crate::guest::discover(paths)?;
         let session = Arc::new(Session {
+            workspace: None,
             catalog: Arc::new(catalog),
             runtime,
             next_declaration: AtomicU32::new(1),

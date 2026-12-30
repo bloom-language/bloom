@@ -72,7 +72,7 @@ impl Invocation {
                 if command == "build" {
                     return Ok(ExitCode::SUCCESS);
                 }
-                let output = project.inspect()?;
+                let output = project.inspect()?.output;
                 serde_json::to_writer_pretty(&mut *stdout, &output)?;
                 writeln!(stdout)?;
                 return Ok(if output.valid() {
@@ -134,7 +134,7 @@ impl Invocation {
         {
             let project = project::Project::open(root)?;
             if let Some(request) = request {
-                let index = project.sources(false)?.outlines;
+                let index = project.sources(false)?.workspace;
                 return print_parse(project.catalog, project.runtime, request, &index, stdout);
             }
             let snapshot = project.inspect()?;
@@ -173,7 +173,7 @@ fn print_parse(
     catalog: Arc<Catalog>,
     runtime: Arc<guest::Runtime>,
     request: example::Request,
-    outlines: &guest::outlines::Index,
+    outlines: &Arc<guest::outlines::Workspace>,
     stdout: &mut dyn Write,
 ) -> Result<ExitCode> {
     let result = example::inspect(catalog, runtime, request, outlines)
@@ -191,15 +191,15 @@ async fn serve(
     catalog: Arc<Catalog>,
 
     runtime: Arc<guest::Runtime>,
-    snapshot: Option<inspection::Inspection>,
+    snapshot: Option<inspection::Snapshot>,
     port: u16,
     stdout: &mut dyn Write,
 ) -> Result<()> {
     let outlines = snapshot
         .as_ref()
-        .map(|s| s.outlines.clone())
+        .map(|s| s.workspace.clone())
         .unwrap_or_default();
-    let snapshot = Arc::new(snapshot);
+    let snapshot = Arc::new(snapshot.map(|s| s.output));
     let examples = catalog.clone();
     let app = Router::new()
         .route(

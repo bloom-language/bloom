@@ -232,7 +232,7 @@ fn short_registry_name_selects_prefixed_package() -> Result<()> {
         path = "{checkout}/flora/rust/src/lib.rs"
         crate-type = ["cdylib"]
         [dependencies]
-        bloom-flora-sdk = {{ path = "{checkout}/flora/sdk" }}
+        bloom-flora-sdk = {{ path = "{checkout}/flora/sdk", features=["pulldown-cmark"] }}
         bloom-outline = {{ path = "{checkout}/crates/bloom-outline" }}
 
     "#

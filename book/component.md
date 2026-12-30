@@ -40,21 +40,32 @@ The Markdown flora supplies `markdown.file` for `.md` files. A `document` contai
 
 A `code` item uses the first word of the fence info string as its name. An unlabeled fence is anonymous. A Rust fence can contain a wrapped `rust.file` outline when the provider is available and the body maps to a contiguous slice. The fence remains selectable on its own. Headings inside examples, block quotes and lists do not open document sections.
 
+### Content and workspace occurrences
+
+`bloom-context.outline-source` returns `outline-content`. It describes local source, structure and fingerprints. A provider can inspect or embed the result without knowing where it will appear. Enumerating content children can fail when a provider fails or supplies invalid spans.
+
+An `outline` is one occurrence of that content in a completed workspace snapshot. Its `id()` combines the file path with a selector. Its `content()` gives the placement-independent view. Its `children()` are attached occurrences in source order and its `parent()` is absent only at a file root. Across an embedding boundary the Rust root can therefore have a Markdown fence as its parent.
+
+`bloom-context.resolve-outline` looks up an address in that snapshot. Lookup is unavailable while providers assemble outlines. Every returned occurrence has an address that resolves back to it in the same snapshot. Moving content can change its address without changing its local structure.
+
 ### Mapping a span back to a file
 
 In the example workspace, the Rust fence in `spec/guide.md` opens on line 5. The Markdown provider passes the code between the fences to `rust.file`. For Rust, `pub fn example()` begins at byte zero. The statement on the second line of that input appears on line 7 of the file. **Source mapping** is how Bloom translates the local byte range of that statement into the range Meta highlights in the original document.
 
-Bloom retains the origin of each `source.slice` privately. Adding a paragraph above the fence moves the highlight in the file while leaving the Rust input and its local ranges unchanged. A source assembled from several comments needs a mapping for each retained piece, since the provider can strip a separate comment prefix on every line. Generated text can have no corresponding file range.
+Bloom retains the origin of each `source.slice` privately. Adding a paragraph above the fence moves the highlight in the file while leaving the Rust input and its local ranges unchanged. A Rust comment section has one retained slice per line. Each slice starts after the indentation, comment marker and at most one space. It keeps the original line ending. Bloom concatenates the slices for parsing and uses their file offsets to project each diagnostic and syntax highlight back to the original text. A diagnostic at a join points to the start of the next retained slice. Generated text can have no corresponding file range.
 
 ### Discovering declarations within an outline
 
 Each provider chooses which regions of an item's source it offers for Bloom discovery. A Rust provider can group adjacent doc comments and strip their prefixes. A Markdown provider can skip directives inside example fences. The provider reports the regions and their owning item. Bloom parses the declarations within them using the loaded vocabulary. An item can have attachments without contributing any declarations.
 
+Both `flora-outline-content` and its host wrapper `outline-content` expose `declaration-regions()`. Each region belongs directly to the item reporting it. Its body is an ordered list of non-overlapping slices. The slices and optional selector use half-open UTF-8 byte ranges relative to that item. The provider chooses paragraph mode, points at a selector, or reports an invalid directive with a message and the offending range. Bloom validates the spans, orders contributions by file position and rejects overlapping bodies. It resolves selectors against the loaded vocabulary. The inspection snapshot records the owning outline item on every resulting root. Only regions from the file provider contribute workspace declarations. A Rust outline embedded in a Markdown example remains browsable without making the example’s comments part of the program.
+
 > **`A-outline-providers`**: **Flora compose source outlines through Bloom**
-> Property: A named provider receives a source and returns a `flora-outline`. Bloom wraps each local item on demand and retains already wrapped subtrees. An `outline-id` in a property addresses an item in the inspected workspace by path and selector.
+> Property: A named provider receives a source and returns a `flora-outline-content`. Bloom wraps each local item on demand and retains already wrapped subtrees. An `outline-content` exposes local structure without a workspace address. Each attached `outline` has a resolvable `outline-id`, its content, ordered children and an optional parent. Properties address occurrences by path and selector.
 > Authority: `D-host-mediated-resources`; `R-workspace-inspection`; `R-inspection-parity`
 > - Criterion `markdown-sections` [test]: Load the Markdown flora alone. Select nested headings and their fenced examples. Check section boundaries, formatted heading names and name ranges. Keep Rust fences selectable without Rust and ignore heading syntax inside examples. Loading only the demo flora leaves Markdown files undiscovered.
 > - Criterion `composition` [test]: Return a local Markdown heading and delegate a fenced source slice to Rust. Follow the wrapped function to its original bytes and line in the Markdown file.
+> - Criterion `occurrences` [test]: Resolve a file root and a nested occurrence through the component interface. Check that the root has an empty selector and no parent. Navigate children in source order across provider boundaries, follow parents back to the root, and resolve the returned IDs again. Check content and local ranges independently of placement. Reject missing and ambiguous addresses.
 > - Criterion `selectors` [test]: Resolve a nested method from a declaration in an earlier file. Report ambiguous siblings until an ordinal selects one. Compare the selected source in Meta with the inspection snapshot.
 > - Criterion `hashes` [test]: Edit a named function body. Check that the content hash changes and the identity hash stays the same. Select an unnamed item by its displayed identity hash.
 > - Criterion `fingerprints` [test]: Edit the body of a method. Check that the enclosing implementation's structural fingerprint changes, its own fingerprint remains stable and a sibling method retains both fingerprints. Reformat whitespace ignored by the language and check that only the exact byte hash changes.
@@ -62,13 +73,13 @@ Each provider chooses which regions of an item's source it offers for Bloom disc
 > - Criterion `regions` [test]: Put the same Bloom directive in a Rust doc comment, a Rust string, Markdown prose and a Markdown example fence. Discover only the comment and prose declarations. Check their enclosing items and original source ranges.
 > - Criterion `boundaries` [test]: Exclude a source from discovery and reference it from a property. Keep the declaration visible and report the unresolved target without loading the excluded file.
 
-A provider advertises the file extensions it handles. To delegate a slice, call `bloom-context.outline-source` with a qualified provider and the slice. Each `flora-outline-child` is either `local(flora-outline)` or `wrapped(outline)`. Bloom retains the owning component and caches the children of each wrapper. The provider needs no identity allocator.
+A provider advertises the file extensions it handles. To delegate a slice, call `bloom-context.outline-source` with a qualified provider and the slice. Each `flora-outline-content-child` is either `local(flora-outline-content)` or `wrapped(outline-content)`. Bloom retains the owning component until it has cached the children of each wrapper. The provider needs no identity allocator.
 
 Bloom hashes each item's exact source bytes. The provider supplies a versioned fingerprint scheme, a structural fingerprint covering the item and its descendants, and an own fingerprint excluding descendants. This lets a check depend on the enclosing implementation separately from any one method. A change of scheme invalidates comparisons under the old rules. Bloom derives an anonymous item's address from its provider, kind, scheme and own fingerprint. Providers that omit structural fingerprints use exact source bytes for anonymous identity. Siblings with the same kind and label use one-based ordinals in source order.
 
 ### Rust source items
 
-`rust.file` uses the Tree-sitter Rust grammar in the component. A trait implementation has a two-part name with the self type first and the trait second. A method owns its outer doc comments and attributes. Inner doc comments belong to their container. The provider reports a name span, ordered attachments and shallow syntax diagnostics relative to each item's input. Bloom checks these ranges before mapping them to the enclosing file.
+`rust.file` uses the Tree-sitter Rust grammar in the component. A trait implementation has a two-part name with the self type first and the trait second. An item owns its outer doc comments, attributes and [attached ordinary comments](parsing.md#writing-declarations-in-rust-comments). The enclosing outline retains standalone comments as `standalone-comment` attachments. Inner doc comments belong to their container. The provider reports a name span, ordered attachments and shallow syntax diagnostics relative to each item's input. Bloom checks these ranges before mapping them to the enclosing file.
 
 The `bloom.rust.structural.v1` scheme hashes the syntax tree with token boundaries and the contents of literals intact. It includes attributes and documentation words, ignores ordinary comments and skips formatting between tokens. The full digest includes the structural fingerprints of child items in order. The own digest omits those children. A provider with different rules identifies its scheme separately.
 

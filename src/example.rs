@@ -8,7 +8,7 @@ use std::sync::Arc;
 pub async fn parse(
     catalog: Arc<Catalog>,
     runtime: Arc<guest::Runtime>,
-    outlines: Arc<guest::outlines::Index>,
+    outlines: Arc<guest::outlines::Workspace>,
     Json(request): Json<Request>,
 ) -> Result<Json<Parse>, (StatusCode, String)> {
     tokio::task::spawn_blocking(move || inspect(catalog, runtime, request, &outlines).map(Json))
@@ -25,7 +25,7 @@ pub fn inspect(
     catalog: Arc<Catalog>,
     runtime: Arc<guest::Runtime>,
     request: Request,
-    outlines: &guest::outlines::Index,
+    outlines: &Arc<guest::outlines::Workspace>,
 ) -> Result<Parse, (StatusCode, String)> {
     if request.source.len() > 32768 {
         return Err((
@@ -40,7 +40,7 @@ pub fn inspect(
         catalog,
         runtime,
         guest::View::new(&request.source),
-        Some(&request.kind),
+        guest::Target::Exact(&request.kind),
         0,
         outlines,
     )

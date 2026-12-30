@@ -170,10 +170,16 @@ impl Digests {
         f(&mut self.own);
         f(&mut self.full);
     }
-    fn attachment(&mut self, n: Node<'_>, source: &str, owner: &mut Item) {
+    fn attachment(&mut self, n: Node<'_>, source: &str, owner: &mut Item, prefix: bool) {
         let annotation = !is_comment(n, source);
         owner.attachments.push(Attachment {
-            annotation,
+            kind: if annotation {
+                AttachmentKind::Annotation
+            } else if prefix || is_inner_doc_comment(n) {
+                AttachmentKind::Comment
+            } else {
+                AttachmentKind::StandaloneComment
+            },
             range: n.byte_range(),
         });
         if annotation {
@@ -196,7 +202,7 @@ fn visit<'a>(node: Node<'a>, source: &str, owner: &mut Item, prefix: &mut Vec<No
         owner.range.start = first.start_byte();
     }
     for n in prefix.drain(..) {
-        hashes.attachment(n, source, owner);
+        hashes.attachment(n, source, owner, true);
     }
     syntax(node, source, owner, &mut hashes);
     owner.own = hashes.own.finish();
@@ -216,23 +222,40 @@ fn syntax(node: Node<'_>, source: &str, owner: &mut Item, hashes: &mut Digests) 
     if node.child_count() == 0 {
         hashes.both(|h| h.token(text(node, source)));
     }
-    let mut pending = vec![];
+    let mut pending: Vec<Node<'_>> = vec![];
+    let mut item_started = false;
     let mut cursor = node.walk();
     for child in node.children(&mut cursor) {
+        // Before the first outer attribute, a blank line ends the leading
+        // comment group. After it, even separated comments are inside the item.
+        if !item_started && let Some(last) = pending.last() {
+            let end = last.end_position();
+            let next_line = end.row + usize::from(end.column != 0);
+            if child.start_position().row > next_line {
+                for n in pending.drain(..) {
+                    hashes.attachment(n, source, owner, false);
+                }
+            }
+        }
         let comment = is_comment(child, source);
+        let outer_doc = has_marker(child, "outer_doc_comment_marker");
         if child.kind() == "attribute_item"
             || (comment
                 && !is_inner_doc_comment(child)
-                && source[..child.start_byte()]
-                    .rsplit('\n')
-                    .next()
-                    .unwrap_or("")
-                    .trim()
-                    .is_empty())
+                && (item_started
+                    || outer_doc
+                    || source[..child.start_byte()]
+                        .rsplit('\n')
+                        .next()
+                        .unwrap_or("")
+                        .trim()
+                        .is_empty()))
         {
+            item_started |= outer_doc || child.kind() == "attribute_item";
             pending.push(child);
             continue;
         }
+        item_started = false;
         if let Some(mut next) = item(child, source) {
             visit(child, source, &mut next, &mut pending);
             hashes.full.kind("child");
@@ -242,16 +265,16 @@ fn syntax(node: Node<'_>, source: &str, owner: &mut Item, hashes: &mut Digests) 
             continue;
         }
         for n in pending.drain(..) {
-            hashes.attachment(n, source, owner);
+            hashes.attachment(n, source, owner, false);
         }
         if comment || child.kind() == "inner_attribute_item" {
-            hashes.attachment(child, source, owner);
+            hashes.attachment(child, source, owner, false);
         } else {
             syntax(child, source, owner, hashes);
         }
     }
     for n in pending {
-        hashes.attachment(n, source, owner);
+        hashes.attachment(n, source, owner, false);
     }
     hashes.both(|h| h.end());
 }

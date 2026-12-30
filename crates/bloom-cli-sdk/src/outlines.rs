@@ -9,8 +9,9 @@ pub struct Attachment {
     pub range: Range<usize>,
 }
 #[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "lowercase")]
+#[serde(rename_all = "kebab-case")]
 pub enum AttachmentKind {
+    StandaloneComment,
     Comment,
     Annotation,
 }
@@ -59,7 +60,23 @@ pub struct Step {
 }
 
 #[derive(Debug, Deserialize, Serialize)]
+pub enum RegionMode {
+    Paragraphs,
+    /// Absolute range of the selector in the original file.
+    Selected(Range<usize>),
+    Invalid(String),
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+pub struct DeclarationRegion {
+    pub ranges: Vec<Range<usize>>,
+    pub mode: RegionMode,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
 pub struct Item {
+    /// Only this item's contributions, in absolute UTF-8 bytes.
+    pub regions: Vec<DeclarationRegion>,
     pub name_span: Option<Range<usize>>,
     pub attachments: Vec<Attachment>,
     pub diagnostics: Vec<Diagnostic>,

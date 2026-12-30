@@ -105,4 +105,5 @@ fn structure(p: &mut Parser<'_>) -> Result<(), String> {
     })
 }
 
+mod comments;
 mod outline;

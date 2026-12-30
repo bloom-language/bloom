@@ -9,4 +9,4 @@ crate-type = ["cdylib"]
 
 [dependencies]
 bloom-outline = { version = "0.1.0", path = "../../crates/bloom-outline" }
-bloom-flora-sdk = { path = "../sdk" }
+bloom-flora-sdk = { version = "0.1.0", path = "../sdk", features = ["pulldown-cmark"] }

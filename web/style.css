@@ -201,6 +201,7 @@ main > section.example {
 .outline-source small { display:inline-block; text-align:right; width:5ch; margin-right:12px; padding-right:10px; user-select:none; border-right:1px solid var(--line) }
 .outline-meta { padding:16px 20px; border-top:1px solid var(--line) }
 .outline-meta code { font-size:13px; color:var(--green) }
+.section-declarations a { display:block; padding:4px 0; font:13px/1.5 var(--mono) }
 .outline-meta p { font-size:13px; margin-bottom:0 }
 @media (max-width:760px) {
   .outline-view { grid-template-columns:minmax(0,1fr) }

@@ -147,9 +147,10 @@ The surrounding Markdown gives the design its color. Authors can explain why a c
 Bloom sections can live beside implementation code, including in Rust doc comments. The comment prefix wraps the same directive syntax used in Markdown.
 
 > **`A-rust-comment-declarations`**: **Rust line comments can contain Bloom sections**
-> Property: In a `.rs` file, Bloom reads sections from consecutive comment-only lines introduced by `//` or `///`. After removing each line’s leading indentation, comment prefix, and at most one following space, it interprets Bloom openers, selectors, bodies, and closing lines as in Markdown. It preserves the remaining indentation and maps declaration locations back to the Rust source. Only actual Rust line comments are eligible. A section must close within its consecutive run of comment lines.
+> Property: In a `.rs` file, Bloom reads sections attached to a following Rust item from consecutive comment-only lines introduced by `//` or `///`. After removing each line’s leading indentation, comment prefix, and at most one following space, it interprets Bloom openers, selectors, bodies, and closing lines as in Markdown. It preserves the remaining indentation and maps declaration locations back to the Rust source. Only actual Rust line comments are eligible. A section must close within its consecutive run of comment lines.
 > Authority: `R-project-sources`
 > - Criterion `comment-forms` [test]: Embed the same declaration using both colon and backtick fences under `//` and `///`, with each of the unqualified, flora, and kind selectors. Obtain the same declaration as from the corresponding Markdown section. Also accept a section whose lines mix the two supported prefixes.
+> - Criterion `attachment` [test]: Attach an ordinary comment run immediately preceding an item. Separate it from the item by a blank line and reject a Bloom directive at its opener, even if a separate comment immediately precedes the item. Repeat with an intervening statement and at end of file. Accept blank lines between an outer doc comment or attribute, an ordinary comment section, and the item.
 > - Criterion `body-preservation` [test]: Indent a comment block inside a Rust module and include nested declaration indentation, a comment-only blank line, and a Bloom `//` comment after the Rust comment prefix. Check that prefix removal preserves the declaration body and paragraph boundaries. Repeat with LF and CRLF line endings.
 > - Criterion `lexical-scope` [test]: Put apparent comment sections inside ordinary strings, multiline raw strings, and block comments. Discover none of them. Ignore ordinary Rust code and comment prose outside Bloom sections; discover two successive complete sections exactly once each.
 > - Criterion `section-boundary` [test]: Interrupt an open section with Rust code, a physically blank line without a comment prefix, or end of file. Report an unclosed section rather than joining separate comment runs. Reject a nested Bloom opener using the same rule as Markdown.
@@ -166,7 +167,12 @@ For example, a Rust source file can contain:
 ///     ''data to store the inventory'',
 /// }
 /// :::
+struct Character { name: String }
 ```
+
+The first outer doc comment or outer attribute such as `#[derive(Debug)]` starts the item. Ordinary comments between that point and the item belong to it even across blank lines. Before that point, only the contiguous group of comment lines immediately above the item attaches. A physically blank line breaks this group. A line containing just `//` keeps it together.
+
+Bloom reports a directive in a standalone comment at its opener. It never assigns the declaration to the enclosing function or file.
 
 Replacing the outer `///` prefixes with `//` gives an ordinary-comment section with the same declaration. A blank line inside a section still needs its comment prefix. Comment prose outside sections is not a Bloom declaration.
 

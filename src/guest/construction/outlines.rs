@@ -1,6 +1,6 @@
 //! Providers see local slices. File addresses are assigned during attachment.
 use super::*;
-use crate::guest::exports::bloom::flora::kinds_and_contexts::FloraOutlineChild;
+use crate::guest::exports::bloom::flora::kinds_and_contexts::FloraOutlineContentChild;
 pub use bloom_cli_sdk::outlines::Index;
 use bloom_cli_sdk::outlines::{self as api, File, Item, Label, Step};
 use sha2::{Digest, Sha256};
@@ -8,11 +8,11 @@ use sha2::{Digest, Sha256};
 pub type Handle = Arc<Node>;
 pub struct Node {
     name_span: Option<Span>,
+    regions: Vec<DeclarationRegion>,
     attachments: Vec<Attachment>,
     diagnostics: Vec<Diagnostic>,
     fingerprints: Option<OutlineFingerprints>,
-    component: Arc<Mutex<Component>>,
-    handle: ResourceAny,
+    pending: Mutex<Option<(Arc<Mutex<Component>>, ResourceAny)>>,
     identity_hash: String,
     content_hash: String,
     provider: String,
@@ -73,12 +73,14 @@ impl Node {
         provider: &str,
         handle: ResourceAny,
     ) -> Result<Handle> {
-        let (kind, name, input, name_span, attachments, diagnostics, fingerprints) = {
+        let (kind, name, input, name_span, regions, attachments, diagnostics, fingerprints) = {
             let mut guard = component.lock().unwrap();
             let Component {
                 bindings, store, ..
             } = &mut *guard;
-            let api = bindings.bloom_flora_kinds_and_contexts().flora_outline();
+            let api = bindings
+                .bloom_flora_kinds_and_contexts()
+                .flora_outline_content();
             let kind = api.call_kind(&mut *store, handle)?;
             let name = api.call_name(&mut *store, handle)?;
             let view = api.call_input(&mut *store, handle)?;
@@ -87,14 +89,30 @@ impl Node {
                 name,
                 store.data_mut().table.delete(view)?,
                 api.call_name_span(&mut *store, handle)?,
+                api.call_declaration_regions(&mut *store, handle)?,
                 api.call_attachments(&mut *store, handle)?,
                 api.call_diagnostics(&mut *store, handle)?,
                 api.call_fingerprints(&mut *store, handle)?,
             )
         };
         ensure!(!kind.is_empty(), "Missing outline kind");
+        for region in &regions {
+            ensure!(
+                !region.ranges.is_empty()
+                    && region
+                        .ranges
+                        .windows(2)
+                        .all(|pair| pair[0].end <= pair[1].start),
+                "Missing or overlapping declaration slices"
+            );
+        }
         for span in name_span
             .iter()
+            .chain(regions.iter().flat_map(|r| &r.ranges))
+            .chain(regions.iter().filter_map(|r| match &r.mode {
+                RegionMode::Selected(s) => Some(s),
+                _ => None,
+            }))
             .chain(attachments.iter().map(|a| &a.range))
             .chain(diagnostics.iter().map(|d| &d.range))
         {
@@ -114,13 +132,13 @@ impl Node {
         ))?);
         Ok(Arc::new(Node {
             name_span,
+            regions,
             attachments,
             diagnostics,
             fingerprints,
             identity_hash,
             content_hash,
-            component,
-            handle,
+            pending: Mutex::new(Some((component, handle))),
             provider: provider.into(),
             kind,
             name,
@@ -129,31 +147,34 @@ impl Node {
         }))
     }
     fn load_children(&self) -> Result<Vec<Handle>> {
+        // The snapshot retains content, but needs no guest store once the
+        // last local child has been read. OnceLock caches failures as well.
+        let (component, handle) = self
+            .pending
+            .lock()
+            .unwrap()
+            .take()
+            .context("Outline already loaded")?;
         let entries = {
-            let mut guard = self.component.lock().unwrap();
+            let mut guard = component.lock().unwrap();
             let Component {
                 bindings, store, ..
             } = &mut *guard;
             bindings
                 .bloom_flora_kinds_and_contexts()
-                .flora_outline()
-                .call_children(store, self.handle)?
+                .flora_outline_content()
+                .call_children(store, handle)?
         };
         let mut result = vec![];
         let mut end = 0;
         for entry in entries {
             let child = match entry {
-                FloraOutlineChild::Local(h) => {
-                    Self::wrap(self.component.clone(), &self.provider, h)?
+                FloraOutlineContentChild::Local(h) => {
+                    Self::wrap(component.clone(), &self.provider, h)?
                 }
-                FloraOutlineChild::Wrapped(h) => self
-                    .component
-                    .lock()
-                    .unwrap()
-                    .store
-                    .data_mut()
-                    .table
-                    .delete(h)?,
+                FloraOutlineContentChild::Wrapped(h) => {
+                    component.lock().unwrap().store.data_mut().table.delete(h)?
+                }
             };
             let span = self.input.relative(&child.input)?;
             ensure!(
@@ -173,12 +194,15 @@ impl Node {
     }
 }
 
-impl HostOutline for State {
+impl HostOutlineContent for State {
     fn name_span(&mut self, h: Resource<Handle>) -> Result<Option<Span>> {
         Ok(self.table.get(&h)?.name_span)
     }
     fn diagnostics(&mut self, h: Resource<Handle>) -> Result<Vec<Diagnostic>> {
         Ok(self.table.get(&h)?.diagnostics.clone())
+    }
+    fn declaration_regions(&mut self, h: Resource<Handle>) -> Result<Vec<DeclarationRegion>> {
+        Ok(self.table.get(&h)?.regions.clone())
     }
     fn attachments(&mut self, h: Resource<Handle>) -> Result<Vec<Attachment>> {
         Ok(self.table.get(&h)?.attachments.clone())
@@ -200,9 +224,6 @@ impl HostOutline for State {
     }
     fn input(&mut self, h: Resource<Handle>) -> Result<Resource<View>> {
         Ok(self.table.push(self.table.get(&h)?.input.clone())?)
-    }
-    fn clone(&mut self, h: Resource<Handle>) -> Result<Resource<Handle>> {
-        Ok(self.table.push(self.table.get(&h)?.clone())?)
     }
     fn children(&mut self, h: Resource<Handle>) -> Result<Result<Vec<Resource<Handle>>, String>> {
         let node = self.table.get(&h)?.clone();
@@ -227,21 +248,42 @@ fn hash(bytes: &[u8]) -> String {
 
 fn visit(
     file: &mut File,
-    node: &Node,
+    nodes: &mut Vec<Attached>,
+    node: &Handle,
     parent: Option<usize>,
     selector: Vec<Step>,
     lines: &[usize],
 ) -> Result<()> {
     let index = file.items.len();
+    nodes.push(Attached {
+        content: node.clone(),
+        children: vec![],
+    });
+    if let Some(parent) = parent {
+        nodes[parent].children.push(index);
+    }
     let start = node.input.range.start;
     let absolute = |s: Span| start + s.start as usize..start + s.end as usize;
     file.items.push(Item {
         name_span: node.name_span.map(absolute),
+        regions: node
+            .regions
+            .iter()
+            .map(|r| api::DeclarationRegion {
+                ranges: r.ranges.iter().copied().map(absolute).collect(),
+                mode: match &r.mode {
+                    RegionMode::Paragraphs => api::RegionMode::Paragraphs,
+                    RegionMode::Selected(s) => api::RegionMode::Selected(absolute(*s)),
+                    RegionMode::Invalid(s) => api::RegionMode::Invalid(s.clone()),
+                },
+            })
+            .collect(),
         attachments: node
             .attachments
             .iter()
             .map(|a| {
                 let kind = match a.kind {
+                    AttachmentKind::StandaloneComment => api::AttachmentKind::StandaloneComment,
                     AttachmentKind::Comment => api::AttachmentKind::Comment,
                     AttachmentKind::Annotation => api::AttachmentKind::Annotation,
                 };
@@ -307,12 +349,12 @@ fn visit(
             label: key.1,
             ordinal,
         });
-        visit(file, child, Some(index), path, lines)?;
+        visit(file, nodes, child, Some(index), path, lines)?;
     }
     Ok(())
 }
 pub fn add(
-    index: &mut Index,
+    workspace: &mut Workspace,
     catalog: Arc<Catalog>,
     runtime: Arc<Runtime>,
     path: &str,
@@ -320,6 +362,7 @@ pub fn add(
     text: &str,
 ) {
     let session = Arc::new(Session {
+        workspace: None,
         catalog,
         runtime,
         next_source: AtomicU32::new(1),
@@ -331,19 +374,25 @@ pub fn add(
         depth: 0,
     };
     let mut file = File::default();
+    let mut nodes = vec![];
     let lines: Vec<_> = text.match_indices('\n').map(|(i, _)| i).collect();
     if let Err(e) = scope
         .outline(provider, &View::new(text))
-        .and_then(|root| visit(&mut file, &root, None, vec![], &lines))
+        .and_then(|root| visit(&mut file, &mut nodes, &root, None, vec![], &lines))
     {
         file.items.clear();
         file.error = Some(format!("{e:#}"));
+    } else {
+        workspace.nodes.insert(path.into(), nodes);
     }
-    index.files.insert(path.into(), file);
+    Arc::get_mut(&mut workspace.index)
+        .expect("index is private until assembly completes")
+        .files
+        .insert(path.into(), file);
 }
 
-pub(super) fn reference(index: &Index, id: OutlineId) -> api::Reference {
-    let selector: Vec<_> = id
+fn address(id: OutlineId) -> api::Address {
+    let selector = id
         .selector
         .into_iter()
         .map(|step| Step {
@@ -355,17 +404,113 @@ pub(super) fn reference(index: &Index, id: OutlineId) -> api::Reference {
             },
         })
         .collect();
-    let resolution = match index.resolve(&id.path, &selector) {
+    api::Address {
+        path: id.path,
+        selector,
+    }
+}
+
+pub(super) fn reference(index: &Index, id: OutlineId) -> api::Reference {
+    let address = address(id);
+    let resolution = match index.resolve(&address.path, &address.selector) {
         Ok(target) => api::Resolution::Resolved { target },
         Err(e) => api::Resolution::Unresolved {
             error: e.to_string(),
         },
     };
     api::Reference {
-        address: api::Address {
-            path: id.path,
-            selector,
-        },
+        address,
         resolution,
+    }
+}
+
+/// Runtime content and the inspection index share file-local preorder indices.
+#[derive(Default)]
+pub struct Workspace {
+    pub index: Arc<Index>,
+    nodes: BTreeMap<String, Vec<Attached>>,
+}
+
+struct Attached {
+    content: Handle,
+    children: Vec<usize>,
+}
+
+#[derive(Clone)]
+pub struct Occurrence {
+    workspace: Arc<Workspace>,
+    path: Arc<str>,
+    item: usize,
+}
+
+impl Workspace {
+    pub(super) fn resolve(self: &Arc<Self>, id: OutlineId) -> Result<Occurrence> {
+        let address = address(id);
+        let item = self.index.resolve(&address.path, &address.selector)?;
+        Ok(Occurrence {
+            workspace: self.clone(),
+            path: address.path.into(),
+            item,
+        })
+    }
+}
+
+impl Occurrence {
+    fn attached(&self) -> &Attached {
+        &self.workspace.nodes[self.path.as_ref()][self.item]
+    }
+    fn info(&self) -> &Item {
+        &self.workspace.index.files[self.path.as_ref()].items[self.item]
+    }
+    fn at(&self, item: usize) -> Self {
+        Self {
+            item,
+            ..self.clone()
+        }
+    }
+}
+
+impl HostOutline for State {
+    fn id(&mut self, h: Resource<Occurrence>) -> Result<OutlineId> {
+        let node = self.table.get(&h)?;
+        let selector = node
+            .info()
+            .selector
+            .iter()
+            .map(|step| SelectorStep {
+                kind: step.kind.clone(),
+                ordinal: step.ordinal,
+                label: match &step.label {
+                    Label::Named(n) => OutlineLabel::Named(n.clone()),
+                    Label::Hash(h) => OutlineLabel::Hash(h.clone()),
+                },
+            })
+            .collect();
+        Ok(OutlineId {
+            path: node.path.to_string(),
+            selector,
+        })
+    }
+    fn content(&mut self, h: Resource<Occurrence>) -> Result<Resource<Handle>> {
+        Ok(self
+            .table
+            .push(self.table.get(&h)?.attached().content.clone())?)
+    }
+    fn parent(&mut self, h: Resource<Occurrence>) -> Result<Option<Resource<Occurrence>>> {
+        let node = self.table.get(&h)?;
+        let parent = node.info().parent.map(|i| node.at(i));
+        Ok(parent.map(|n| self.table.push(n)).transpose()?)
+    }
+    fn children(&mut self, h: Resource<Occurrence>) -> Result<Vec<Resource<Occurrence>>> {
+        let node = self.table.get(&h)?.clone();
+        node.attached()
+            .children
+            .iter()
+            .map(|&i| Ok(self.table.push(node.at(i))?))
+            .collect()
+    }
+    fn drop(&mut self, h: Resource<Occurrence>) -> Result<()> {
+        self.table.delete(h)?;
+        Ok(())
     }
 }

@@ -44,9 +44,37 @@ pub fn reference(p: &mut Parser<'_>) -> Result<(), String> {
         });
     }
     p.instance.name = Some(path.clone());
-    p.instance.properties.push((
-        "target".into(),
-        Property::Outline(OutlineId { path, selector }),
-    ));
+    let id = OutlineId { path, selector };
+    let properties = &mut p.instance.properties;
+    match p.bloom.resolve_outline(&id) {
+        Ok(node) => {
+            properties.push(("target".into(), Property::Outline(node.id())));
+            let content = node.content();
+            properties.push(("kind".into(), Property::Text(content.kind())));
+            properties.push((
+                "content hash".into(),
+                Property::Text(content.content_hash()),
+            ));
+            if let Some(span) = content.name_span() {
+                properties.push((
+                    "name".into(),
+                    Property::Text(content.input().slice(span)?.text()),
+                ));
+            }
+            if let Some(parent) = node.parent() {
+                properties.push(("parent".into(), Property::Outline(parent.id())));
+            }
+            let children = node
+                .children()
+                .into_iter()
+                .map(|child| Property::Outline(child.id()))
+                .collect();
+            properties.push(("children".into(), Property::List(children)));
+        }
+        Err(message) => {
+            properties.push(("target".into(), Property::Outline(id)));
+            properties.push(("lookup error".into(), Property::Text(message)));
+        }
+    }
     Ok(())
 }

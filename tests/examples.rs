@@ -458,3 +458,9 @@ fn complete_parse_wins_and_multiple_partial_readings_are_inspectable() -> Result
 
 #[path = "examples/outlines.rs"]
 mod outlines;
+
+#[path = "examples/markdown.rs"]
+mod markdown;
+
+#[path = "examples/rust_comments.rs"]
+mod rust_comments;

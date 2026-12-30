@@ -8,9 +8,9 @@ Meta starts with the workspace root `/` selected unless the project specifies a 
 
 | **Workspace** · Declarations · Project | Contents · `spec/storage.rs` | Outline |
 |---|---|---|
-| ▾ spec | `9    pub fn load(path: String) -> Self {` | `struct[Config]` |
-|    guide.md | `10       Self { path }` | `impl[Config]` |
-|    **storage.rs** | `11   }` | ↳ **`fn[load]`** |
+| ▾ spec | `15   pub fn load(path: String) -> Self {` | `struct[Config]` |
+|    guide.md | `16       Self { path }` | `impl[Config]` |
+|    **storage.rs** | `17   }` | ↳ **`fn[load]`** |
 
 **Workspace** lists files and folders. **Declarations** offers search and filters across authored roots. **Project** starts with the loaded flora and leads to their kinds, contexts and outline providers.
 
@@ -83,6 +83,10 @@ For example, follow the [target property](#follow-a-property-into-source) to `Co
 ## Inspect project sources
 
 Run `bloom inspect` for JSON or open `bloom serve` and select **Declarations**. The browser reads the same snapshot at `/api/workspace`. Each root gives its file, one-based line, half-open UTF-8 byte range, and the index and count of its entries in the declaration list. The first entry is the root, followed by its buds in traversal order. Tree rows are local to the root. Follow its kind and select **View instances** to return to a filtered root list.
+
+In the sample workspace, open `spec/guide.md` and select **Loading configuration**. Under **Declarations**, follow **settings · line 12**. The editor opens at the requirement inside the Markdown directive. **In Loading configuration** takes you back to its section. In `bloom inspect`, use the root’s `owner` as an index into that file’s outline items. A standalone declaration has no outline owner.
+
+In `spec/storage.rs`, select `fn[load]` and open **explicit_path · line 10**. In **Syntax**, select the intent’s string token. Meta selects the text inside the comment, preserving the original file and line numbers. In Rust, `root.source(&snapshot.files[&root.file])?` recovers the parser input from `root.source_ranges`. The enclosing `start..end` spans the physical source, including intervening comment markers.
 
 ## Inspect the constructed declarations
 

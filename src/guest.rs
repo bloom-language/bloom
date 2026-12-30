@@ -4,7 +4,7 @@ use std::{collections::BTreeMap, path::PathBuf, sync::Arc};
 use wasmtime::component::HasSelf;
 mod construction;
 
-pub use construction::{View, analyze, outlines};
+pub use construction::{Target, View, analyze, outlines, selector_error};
 use wasmtime::{
     Engine, Store,
     component::{Component, Linker, ResourceTable},
@@ -13,7 +13,8 @@ use wasmtime_wasi::{WasiCtx, WasiCtxView, WasiView};
 
 wasmtime::component::bindgen!({ path: "wit", world: "discovery", imports: { default: trappable }, with: {
     "bloom:flora/construction.source": construction::View,
-    "bloom:flora/construction.outline": construction::outlines::Handle,
+    "bloom:flora/construction.outline-content": construction::outlines::Handle,
+    "bloom:flora/construction.outline": construction::outlines::Occurrence,
 } });
 
 struct State {

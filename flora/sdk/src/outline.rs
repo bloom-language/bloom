@@ -14,26 +14,32 @@ impl GuestOutlineProvider for Provider {
     fn extensions(&self) -> Vec<String> {
         self.extensions.iter().map(|s| s.to_string()).collect()
     }
-    fn outline_source(&self, bloom: &BloomContext, input: &Source) -> Result<FloraOutline, String> {
-        (self.read)(bloom, input).map(FloraOutline::new)
+    fn outline_source(
+        &self,
+        bloom: &BloomContext,
+        input: &Source,
+    ) -> Result<FloraOutlineContent, String> {
+        (self.read)(bloom, input).map(FloraOutlineContent::new)
     }
 }
 
 pub struct OutlineNode {
     pub name_span: Option<Span>,
+    pub regions: Vec<DeclarationRegion>,
     pub attachments: Vec<Attachment>,
     pub diagnostics: Vec<Diagnostic>,
     pub fingerprints: Option<OutlineFingerprints>,
     kind: String,
     pub name: Option<Vec<String>>,
     input: Source,
-    children: RefCell<Vec<FloraOutlineChild>>,
+    children: RefCell<Vec<FloraOutlineContentChild>>,
 }
 
 impl OutlineNode {
     pub fn new(kind: &str, name: Option<String>, input: Source) -> Self {
         Self {
             name_span: None,
+            regions: vec![],
             attachments: vec![],
             diagnostics: vec![],
             fingerprints: None,
@@ -46,18 +52,23 @@ impl OutlineNode {
     pub fn push(&mut self, node: Self) {
         self.children
             .get_mut()
-            .push(FloraOutlineChild::Local(FloraOutline::new(node)));
+            .push(FloraOutlineContentChild::Local(FloraOutlineContent::new(
+                node,
+            )));
     }
-    pub fn embed(&mut self, node: Outline) {
+    pub fn embed(&mut self, node: OutlineContent) {
         self.children
             .get_mut()
-            .push(FloraOutlineChild::Wrapped(node));
+            .push(FloraOutlineContentChild::Wrapped(node));
     }
 }
 
-impl GuestFloraOutline for OutlineNode {
+impl GuestFloraOutlineContent for OutlineNode {
     fn name_span(&self) -> Option<Span> {
         self.name_span
+    }
+    fn declaration_regions(&self) -> Vec<DeclarationRegion> {
+        self.regions.clone()
     }
     fn attachments(&self) -> Vec<Attachment> {
         self.attachments.clone()
@@ -77,7 +88,7 @@ impl GuestFloraOutline for OutlineNode {
     fn input(&self) -> Source {
         self.input.clone()
     }
-    fn children(&self) -> Vec<FloraOutlineChild> {
+    fn children(&self) -> Vec<FloraOutlineContentChild> {
         self.children.take()
     }
 }
