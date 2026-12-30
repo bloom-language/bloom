@@ -40,19 +40,20 @@ fn property_resolves_nested_rust_in_the_same_snapshot() -> Result<()> {
 fn outlines_mix_local_headings_and_wrapped_rust() -> Result<()> {
     let md = "# Guide 🌿\n\n```rust\nfn load() {}\n```\n";
     let result = BloomFixture::new()
-        .flora(["demo", "rust"])
+        .flora(["markdown", "rust"])
         .file("guide.md", md)
         .run(["inspect"])?
         .expect_success()
         .workspace()?;
     let nodes = &result.outlines.files["guide.md"].items;
-    assert_eq!(nodes[1].provider, "demo.markdown");
+    assert_eq!(nodes[1].provider, "markdown.file");
     assert_eq!(nodes[1].name, Some(vec!["Guide 🌿".into()]));
     assert_eq!(nodes[2].kind, "code");
+    assert_eq!(nodes[2].parent, Some(1));
     assert_eq!(nodes[3].provider, "rust.file");
     assert_eq!(nodes[3].parent, Some(2));
     assert_eq!(
-        nodes[3].selector[1].label,
+        nodes[3].selector[2].label,
         Label::Hash(nodes[3].identity_hash.clone())
     );
     assert_eq!(nodes[4].parent, Some(3));
@@ -118,7 +119,7 @@ fn providers_obey_discovery_boundaries() -> Result<()> {
             "Bloom.toml",
             r#"[flora]
 rust = { path = "../flora/rust" }
-demo = { path = "../flora/demo" }
+markdown = { path = "../flora/markdown" }
 [discovery]
 src = "src"
 extensions = { bloom = false, md = false }
@@ -251,7 +252,7 @@ fn rust_provider_distinguishes_local_structure_from_descendants() -> Result<()> 
 fn recovered_rust_in_markdown_keeps_original_attachment_and_name_ranges() -> Result<()> {
     let source = "# 🌿\n\n```rust\n/// Load 🌿\n#[inline]\npub fn load() {}\nfn broken() { let x = ; }\n```\n";
     let out = BloomFixture::new()
-        .flora(["demo", "rust"])
+        .flora(["markdown", "rust"])
         .file("guide.md", source)
         .run(["inspect"])?
         .expect_success()
@@ -270,5 +271,69 @@ fn recovered_rust_in_markdown_keeps_original_attachment_and_name_ranges() -> Res
     let err = &items[5].diagnostics[0];
     assert_eq!(err.level, Severity::Error);
     assert!(err.range.start >= source.find("broken").unwrap());
+    Ok(())
+}
+
+#[test]
+fn markdown_sections_are_selectable_without_demo_or_rust() -> Result<()> {
+    let source = "Guide 🌿\n========\n\n## *Load* `cfg`\n\n~~~rust\nfn load() {}\n~~~\n\n## Save\n\n```text\n# Example\n```\n\n# End\n";
+    let snapshot = BloomFixture::new()
+        .flora(["markdown"])
+        .file("guide.md", source)
+        .run(["inspect"])?
+        .expect_success()
+        .workspace()?;
+    let load = snapshot.outline("guide.md#heading[Guide 🌿]/heading[Load cfg]")?;
+    assert_eq!(&source[load.name_span.clone().unwrap()], "*Load* `cfg`");
+    assert_eq!(load.end, source.find("## Save").unwrap());
+    let fence = snapshot.outline("guide.md#heading[Guide 🌿]/heading[Load cfg]/code[rust]")?;
+    assert_eq!(fence.provider, "markdown.file");
+    assert_eq!(snapshot.outline("guide.md#heading[End]")?.parent, Some(0));
+    let items = &snapshot.outlines.files["guide.md"].items;
+    assert_eq!(
+        items.iter().map(|n| n.kind.as_str()).collect::<Vec<_>>(),
+        [
+            "document", "heading", "heading", "code", "heading", "code", "heading"
+        ]
+    );
+    assert_eq!(
+        snapshot
+            .outline("guide.md#heading[Guide 🌿]/heading[Save]/code[text]")?
+            .line,
+        12
+    );
+    Ok(())
+}
+
+#[test]
+fn demo_does_not_claim_markdown() -> Result<()> {
+    let snapshot = BloomFixture::new()
+        .flora(["demo"])
+        .file("guide.md", "# Guide")
+        .run(["inspect"])?
+        .expect_success()
+        .workspace()?;
+    assert!(!snapshot.files.contains_key("guide.md"));
+    Ok(())
+}
+
+#[test]
+fn markdown_delegates_only_contiguous_rust_and_preserves_crlf() -> Result<()> {
+    let source = "# Example\r\n\r\n```rust ignore\r\nfn first() {}\r\nfn second() {}\r\n```\r\n\r\n> ```rust\r\n> fn hidden() {}\r\n> ```\r\n";
+    let snapshot = BloomFixture::new()
+        .flora(["markdown", "rust"])
+        .file("example.md", source)
+        .run(["inspect"])?
+        .expect_success()
+        .workspace()?;
+    let nodes = &snapshot.outlines.files["example.md"].items;
+    assert_eq!(nodes.iter().filter(|n| n.kind == "code").count(), 1);
+    let functions = nodes.iter().filter(|n| n.kind == "fn").collect::<Vec<_>>();
+    assert_eq!(functions.len(), 2);
+    assert_eq!(functions[1].line, 5);
+    assert_eq!(
+        &source[functions[1].start..functions[1].end],
+        "fn second() {}"
+    );
     Ok(())
 }

@@ -1,0 +1,12 @@
+[package]
+name = "bloom-markdown"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+bloom-flora-sdk = { version = "0.1.0", path = "../sdk" }
+pulldown-cmark = { version = "0.13", default-features = false }

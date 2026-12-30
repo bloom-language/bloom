@@ -102,7 +102,7 @@ In `examples/workspace`, open the declaration in `spec/implementation.bloom` and
 outline spec/storage.rs impl[Config] fn[load]
 ```
 
-The property carries a workspace-relative path and two selector steps. Bloom finds the `Config` implementation, then its `load` method. The middle column highlights the method in the complete file. The outline column shows the selector and hashes. Open `spec/guide.md` in **Workspace** to see `demo.markdown` delegate a Rust fence to `rust.file`.
+The property carries a workspace-relative path and two selector steps. Bloom finds the `Config` implementation, then its `load` method. The middle column highlights the method in the complete file. The outline column shows the selector and hashes. Open `spec/guide.md` in **Workspace** to see `markdown.file` delegate a Rust fence to `rust.file`. Select **Loading configuration** to highlight the section, then **Name** to isolate the heading text. Select **example** inside the fence to highlight the function in the same file.
 
 In **Source ranges**, select **Name**, **comment** and **annotation** in turn. The highlights move from `load` to its documentation and then to `#[must_use]`. The same controls locate diagnostics in a recovered outline. **Hashes and source range** shows the exact source hash, selector identity and any structural fingerprints supplied by the provider. The snapshot reports these ranges as half-open UTF-8 byte offsets from the start of the file, including for embedded items.
 

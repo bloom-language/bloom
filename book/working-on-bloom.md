@@ -21,7 +21,7 @@ cd examples/workspace
 ../../target/debug/bloom serve
 ```
 
-The example selects local Rust, Mermaid and Demo packages alongside implicit core. The configured start page selects `Config::load` in `spec/storage.rs`. Switch the sidebar to **Declarations**, filter for `load`, open the declaration and select its flowchart. The anonymous chart at the end of `spec/storage.bloom` has an explicit Mermaid selector. Remove the fences and rerun `inspect` to see the ambiguity with Demo. Restart the server after edits.
+The example selects local Rust, Markdown, Mermaid and Demo packages alongside implicit core. Open `spec/guide.md` in **Workspace** and select the heading, then the Rust function inside its code fence. The configured start page selects `Config::load` in `spec/storage.rs`. Switch the sidebar to **Declarations**, filter for `load`, open the declaration and select its flowchart. The anonymous chart at the end of `spec/storage.bloom` has an explicit Mermaid selector. Remove the fences and rerun `inspect` to see the ambiguity with Demo. Restart the server after edits.
 
 `build`, `inspect`, `parse` and `serve` prepare flora from the nearest enclosing `Bloom.toml`. Core builds from this checkout. `inspect` prints the snapshot and returns a failing status for invalid declarations. Outline diagnostics stay with their items and are available even if a file contains no declarations. Review the [configuration syntax](configuration-and-build.md) and [implementation scope](roadmap.md#bloom-sources). The sample uses local paths and requires no published flora. Registry versions use Cargo and a project-local `Bloom.lock`.
 

@@ -34,6 +34,12 @@ flowchart TB
 
 The solid arrows show calls at runtime. The dotted arrows show build dependencies. A flora can use a different parser and still participate through the same WIT interface.
 
+### Markdown sections and examples
+
+The Markdown flora supplies `markdown.file` for `.md` files. A `document` contains top-level headings and fenced code blocks. Each `heading` owns its section through the start of the next heading of equal or higher rank, or the end of the document. Subheadings and fences belong to the innermost open section. For example, `guide.md#heading[Setup]/heading[Build]/code[rust]` selects a Rust fence under **Build**. The selector uses the heading’s inline text. The name span preserves its original spelling, including Markdown formatting.
+
+A `code` item uses the first word of the fence info string as its name. An unlabeled fence is anonymous. A Rust fence can contain a wrapped `rust.file` outline when the provider is available and the body maps to a contiguous slice. The fence remains selectable on its own. Headings inside examples, block quotes and lists do not open document sections.
+
 ### Mapping a span back to a file
 
 In the example workspace, the Rust fence in `spec/guide.md` opens on line 5. The Markdown provider passes the code between the fences to `rust.file`. For Rust, `pub fn example()` begins at byte zero. The statement on the second line of that input appears on line 7 of the file. **Source mapping** is how Bloom translates the local byte range of that statement into the range Meta highlights in the original document.
@@ -47,6 +53,7 @@ Each provider chooses which regions of an item's source it offers for Bloom disc
 > **`A-outline-providers`**: **Flora compose source outlines through Bloom**
 > Property: A named provider receives a source and returns a `flora-outline`. Bloom wraps each local item on demand and retains already wrapped subtrees. An `outline-id` in a property addresses an item in the inspected workspace by path and selector.
 > Authority: `D-host-mediated-resources`; `R-workspace-inspection`; `R-inspection-parity`
+> - Criterion `markdown-sections` [test]: Load the Markdown flora alone. Select nested headings and their fenced examples. Check section boundaries, formatted heading names and name ranges. Keep Rust fences selectable without Rust and ignore heading syntax inside examples. Loading only the demo flora leaves Markdown files undiscovered.
 > - Criterion `composition` [test]: Return a local Markdown heading and delegate a fenced source slice to Rust. Follow the wrapped function to its original bytes and line in the Markdown file.
 > - Criterion `selectors` [test]: Resolve a nested method from a declaration in an earlier file. Report ambiguous siblings until an ordinal selects one. Compare the selected source in Meta with the inspection snapshot.
 > - Criterion `hashes` [test]: Edit a named function body. Check that the content hash changes and the identity hash stays the same. Select an unnamed item by its displayed identity hash.

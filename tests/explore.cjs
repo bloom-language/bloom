@@ -267,7 +267,7 @@ async function inspect(browser, paths, changed) {
 
 async function workspaceInspection(browser) {
   const cwd = mkdtempSync(resolve(".workspace-test-"));
-  writeFileSync(join(cwd,"Bloom.toml"), '[flora]\nrust = { path = "../flora/rust" }\nmermaid = { path = "../flora/mermaid" }\ndemo = { path = "../flora/demo" }');
+  writeFileSync(join(cwd,"Bloom.toml"), '[flora]\nrust = { path = "../flora/rust" }\nmermaid = { path = "../flora/mermaid" }\ndemo = { path = "../flora/demo" }\nmarkdown = { path = "../flora/markdown" }');
   const source = "req config {\r\n    ''Save 🌿.''\r\n}\r\n\r\nfn load() {\r\n    flowchart { start --> done }\r\n}";
   writeFileSync(join(cwd,"spec.bloom"),source);
   writeFileSync(join(cwd,"target.bloom"),"outline storage.rs impl[Config] fn[load]");
@@ -319,6 +319,10 @@ async function workspaceInspection(browser) {
     await main.locator(".regions button").filter({hasText:"comment"}).click();
     assert.equal(await main.locator("mark").first().textContent(),"// 🌿");
     await choose("guide.md");
+    assert.equal(api.outlines["docs/guide.md"].items[0].provider, "markdown.file");
+    await main.locator(".outline-items a").filter({hasText:/heading\s+Guide/}).click();
+    await main.locator(".regions button").filter({hasText:"Name"}).click();
+    assert.equal(await main.locator("mark").textContent(),"Guide");
     await main.locator(".outline-items a").filter({hasText:"example"}).click();
     assert.match(await main.locator(".outline-source").innerText(),/fn example/);
     await mode("Declarations");

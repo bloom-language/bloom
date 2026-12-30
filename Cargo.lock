@@ -203,7 +203,6 @@ version = "0.1.0"
 dependencies = [
  "bloom-flora-sdk",
  "bloom-sdk-build",
- "pulldown-cmark",
 ]
 
 [[package]]
@@ -212,6 +211,14 @@ version = "0.1.0"
 dependencies = [
  "serde_json",
  "wit-bindgen",
+]
+
+[[package]]
+name = "bloom-markdown"
+version = "0.1.0"
+dependencies = [
+ "bloom-flora-sdk",
+ "pulldown-cmark",
 ]
 
 [[package]]

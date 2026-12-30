@@ -3,11 +3,7 @@ use bloom_flora_sdk::*;
 
 export_flora!(Vocabulary {
     name: "demo",
-    providers: &[Provider {
-        name: "markdown",
-        extensions: &["md"],
-        read: outline::markdown
-    }],
+    providers: &[],
     contexts: vec![],
     kinds: &[
         Definition {

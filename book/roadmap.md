@@ -108,6 +108,7 @@ Trace a function from the filtered root list through its nested parse and gramma
 - [x] Build the [source browser](inspection.md#A-source-browser) with Workspace, Declarations and Project navigation, a file outline and an optional `start-page`.
 - [x] Run the `bloom-outline` Rust profile inside Wasm and inspect fingerprints, attachments, names and shallow diagnostics in Meta.
 - [ ] Discover declarations in provider-supplied regions. Map stripped comment runs back to their original source ranges.
+- [x] Outline Markdown sections and fenced examples with the standalone `markdown.file` provider.
 - [x] Follow outline properties into Rust files and compose Markdown and Rust providers in the inspection snapshot.
 - [ ] Combine nested manifests, inherited dependencies and local shadows in a shared mirror and lockfile.
 - [ ] Read `.bloom`, `.md`, and `.rs` sources with nearest-manifest ownership and exclusions.
@@ -132,7 +133,7 @@ Equivalent declarations in all supported source forms have the same meanings, wi
 - **Evidence:** Partial. The working tree based on `5fe0bd8` exercises recursive discovery, an empty manifest, exclusions, source directory selection, disabled discovery, unavailable Rust, mixed declarations, duplicate anonymous roots, unconsumed source after parser recovery, and selector scope and errors in `tests/examples/workspace.rs`. The requirement fixtures check mandatory braces, paragraph separation, apostrophes, unmatched braces inside prose and multiple distinct intent nodes. Verification granularity remains open. Markdown and source comment extraction, full documentation comments, qualified sequences and combined nested projects remain open.
 
 - **Source browser evidence:** [A-source-browser](inspection.md#A-source-browser) · `navigation`, `entry-points`, `start-page`, `unavailable`. The workspace fixtures exercise manifest lookup and discovery boundaries. The browser suite checks directory selection, full-file navigation, sidebar modes, direct links and fallback.
-- **Outline evidence:** [A-outline-providers](component.md#A-outline-providers) · `composition`, `selectors`, `hashes`, `fingerprints`, `recovery`, `boundaries`. See `crates/bloom-outline/tests/rust.rs`, `tests/examples/outlines.rs` and the property navigation in `tests/explore.cjs`. These fixtures exercise display lookup. Link validation remains open.
+- **Outline evidence:** [A-outline-providers](component.md#A-outline-providers) · `markdown-sections`, `composition`, `selectors`, `hashes`, `fingerprints`, `recovery`, `boundaries`. See `crates/bloom-outline/tests/rust.rs`, `tests/examples/outlines.rs` and the property navigation in `tests/explore.cjs`. These fixtures exercise display lookup. Link validation remains open.
 
 #### Flora selection and instantiation {#bloom-sources-flora}
 

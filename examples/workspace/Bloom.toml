@@ -4,6 +4,7 @@ start-page = "spec/storage.rs#impl[Config]/fn[load]"
 src = "spec"
 
 [flora]
+markdown = { path = "../../flora/markdown" }
 rust = { path = "../../flora/rust" }
 mermaid = { path = "../../flora/mermaid" }
 demo = { path = "../../flora/demo" }
