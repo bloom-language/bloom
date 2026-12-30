@@ -19,7 +19,7 @@ const HELP: &str = "Usage: bloom serve [--demo] [--port PORT] [COMPONENT.wasm ..
        bloom build
        bloom inspect
        bloom parse KIND FILE [--demo] [COMPONENT.wasm ...]
-Inspect standalone .bloom declarations under the nearest Bloom.toml as JSON.
+Inspect declarations and source outlines under the nearest Bloom.toml as JSON.
 Parse a single example as in Meta and print JSON. Invalid examples exit unsuccessfully.
 Build, inspect, serve and parse use Bloom.toml in trusted projects.
 Without a manifest, serve and parse use prebuilt core, Rust and Mermaid in target/wasm32-wasip2/debug.
@@ -134,7 +134,8 @@ impl Invocation {
         {
             let project = project::Project::open(root)?;
             if let Some(request) = request {
-                return print_parse(project.catalog, project.runtime, request, stdout);
+                let index = project.sources(false)?.outlines;
+                return print_parse(project.catalog, project.runtime, request, &index, stdout);
             }
             let snapshot = project.inspect()?;
             tokio::runtime::Runtime::new()?.block_on(serve(
@@ -161,7 +162,7 @@ impl Invocation {
         let (catalog, runtime) = guest::discover(paths.into_iter().map(|p| cwd.join(p)).collect())?;
         let catalog = Arc::new(catalog);
         if let Some(request) = request {
-            return print_parse(catalog, runtime, request, stdout);
+            return print_parse(catalog, runtime, request, &Default::default(), stdout);
         }
         tokio::runtime::Runtime::new()?.block_on(serve(catalog, runtime, None, port, stdout))?;
         Ok(ExitCode::SUCCESS)
@@ -172,10 +173,11 @@ fn print_parse(
     catalog: Arc<catalog::Catalog>,
     runtime: Arc<guest::Runtime>,
     request: example::Request,
+    outlines: &guest::outlines::Index,
     stdout: &mut dyn Write,
 ) -> Result<ExitCode> {
-    let result =
-        example::inspect(catalog, runtime, request).map_err(|(_, msg)| anyhow::Error::msg(msg))?;
+    let result = example::inspect(catalog, runtime, request, outlines)
+        .map_err(|(_, msg)| anyhow::Error::msg(msg))?;
     serde_json::to_writer_pretty(&mut *stdout, &result)?;
     writeln!(stdout)?;
     Ok(if result.valid {
@@ -193,12 +195,18 @@ async fn serve(
     port: u16,
     stdout: &mut dyn Write,
 ) -> Result<()> {
+    let outlines = snapshot
+        .as_ref()
+        .map(|s| s.outlines.clone())
+        .unwrap_or_default();
     let snapshot = Arc::new(snapshot);
     let examples = catalog.clone();
     let app = Router::new()
         .route(
             "/api/parse",
-            axum::routing::post(move |request| example::parse(examples, runtime, request)),
+            axum::routing::post(move |request| {
+                example::parse(examples, runtime, outlines, request)
+            }),
         )
         .route(
             "/",

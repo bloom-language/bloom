@@ -117,7 +117,7 @@ For a link without options or a body, prefer the [single-line shorthand](referen
 
 Bloom recognizes `{bloom}` and `{bloom:link}` directives with either three or more colons or three or more backticks at the start of a block line, after any source wrapper has been removed. The argument follows the closing brace on that line. A closing line uses the same character at least as many times as the opener, followed only by whitespace. A wrong-character line does not close the directive, and an unclosed directive is an error. Enclosing Markdown containers can use longer fences. Ordinary code fences remain literal; recognizing a Bloom directive does not scan other code examples for directives.
 
-The two fence forms give Bloom the same directive argument and body. This is a Bloom extraction rule: trust-but-verify’s Markdown outline provider recursively outlines colon bodies but treats backtick bodies as literal. Link source ownership skips the directive’s own block and any descendants, as defined in [References and links](references.md#source-ownership).
+The two fence forms give Bloom the same directive argument and body. The Markdown provider recognizes both forms even when the enclosing grammar treats a backtick body as literal. Link source ownership skips the directive’s own block and any descendants, as defined in [References and links](references.md#source-ownership).
 
 Bloom declaration sections still cannot nest within one another. A link body is opaque to directive discovery and declaration parsing; its target interprets it. In item lists and standalone sources, the same fence forms apply to permitted Bloom declaration directives. The bare colon-fenced verbatim regions described above remain a separate grammar feature.
 

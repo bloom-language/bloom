@@ -62,6 +62,18 @@ company = { path = "tools/company" }
 
 Here `rust` asks Cargo to resolve the crates.io package `flora-rust` with version requirement `1.0`. The component must export `rust`. An explicit package changes which crate Cargo builds while preserving the name used by selectors such as `:::{bloom} mermaid` and references such as `mermaid.flowchart`. Requiring the exported name to match keeps cross-flora references independent of the consuming project.
 
+## Choosing a start page
+
+Set the optional top-level `start-page` in `Bloom.toml` before any table headers. The default is `start-page = "/"`. A directory such as `"/spec/"` selects that folder in Workspace and leaves the main area empty. A file path alone opens the whole file. Append an outline selector after `#` to select an item. A leading slash refers to the workspace root.
+
+Separate steps with `/`. Use `fn[load]#2` for the second matching sibling, `kind@hash` for an anonymous item, and percent escapes for delimiters within a name. For example, `section[Read%2Fwrite]` selects a section named `Read/write`.
+
+```toml
+start-page = "spec/storage.rs#impl[Config]/fn[load]"
+```
+
+When a visitor opens [Meta](inspection.md#A-source-browser) without a direct link, Bloom selects this method in the file outline and scrolls the source to its definition. A direct link always takes precedence. If the configured target is missing or ambiguous, Meta reports the address in the sidebar and selects the workspace root. Selecting a start page does not expand discovery or grant access to excluded files.
+
 ## A nested manifest selects its own flora
 
 Suppose the root manifest selects the Rust flora, and `game/Bloom.toml` selects only the Mermaid flora. A workspace-wide scan reads `game/combat.md` once. Its flowchart uses the Mermaid flora. To also write a Rust declaration in that file, select the Rust flora in `game/Bloom.toml`. If the root `Cargo.toml` already lists the Rust flora in `[workspace.dependencies]`, the child can select it with `workspace = true`.

@@ -170,7 +170,7 @@ Follow this declaration across the Rust flora, Bloom host, and Mermaid flora in 
 
 The kind defines both the question and how to check it. Some questions, such as whether a field has type `bool`, admit direct checks. Others need **evidence** explaining how the implementation meets the stated intent, supported by references to code, tests, or other declarations.
 
-Bloom uses trust-but-verify to assess that evidence against the declaration and its subjects. Evidence files live with the project so authors can review them and check them again as the system changes. A declaration is satisfied only when its criteria hold; neither writing it nor writing an explanation is enough.
+Bloom uses its verification graph to assess that evidence against the declaration and its subjects. Evidence files live with the project so authors can review them and check them again as the system changes. A declaration is satisfied only when its criteria hold; neither writing it nor writing an explanation is enough.
 
 ### Start with one requirement
 

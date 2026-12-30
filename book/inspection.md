@@ -2,6 +2,28 @@
 
 Run `bloom serve` in a [Bloom project](configuration-and-build.md) to open the workspace’s **Meta** view. Browse the loaded flora even in an empty project. Or start with a declaration, see how Bloom parsed it, and follow its kind to discover what else the loaded flora let you write. An agent can explore the same information programmatically.
 
+## Browse the project by source
+
+Meta starts with the workspace root `/` selected unless the project specifies a start page. Selecting any directory leaves the main area empty. The left column offers three ways into the same workspace. The middle shows the selected content. When a file is open, its outline stays on the right.
+
+| **Workspace** · Declarations · Project | Contents · `spec/storage.rs` | Outline |
+|---|---|---|
+| ▾ spec | `7    pub fn load(path: String) -> Self {` | `struct[Config]` |
+|    guide.md | `8        Self { path }` | `impl[Config]` |
+|    **storage.rs** | `9    }` | ↳ **`fn[load]`** |
+
+**Workspace** lists files and folders. **Declarations** offers search and filters across authored roots. **Project** starts with the loaded flora and leads to their kinds, contexts and outline providers.
+
+For example, follow the [target property](#follow-a-property-into-source) to `Config::load`. The middle column opens the whole file at the method, with the original line numbers. Select `struct[Config]` on the right to move to the type definition without losing the file. Switch the left column to **Declarations** to find another root while keeping your place in the source.
+
+> **`A-source-browser`**: **Meta opens the workspace at a source location**
+> Property: The left column switches between Workspace, Declarations and Project. A file selection opens its contents alongside its outline. An optional [start page](configuration-and-build.md#choosing-a-start-page) selects the initial directory, file or outline item when opening Meta without an explicit destination.
+> Authority: `R-workspace-inspection`; `R-inspection-parity`
+> - Criterion `navigation` [test]: Open a file from Workspace. Select a nested method in its outline. Check the original line numbers and selected range. Switch the left column twice and check that the source selection remains until another destination is opened.
+> - Criterion `unavailable` [test]: Configure a missing or ambiguous item. Report the failed address and keep the workspace browsable. Open a file with no outline and inspect its entire source. Check that the same information is available programmatically.
+> - Criterion `entry-points` [test]: Reach the same method through its file outline and through a declaration property. Compare both selections with the programmatic outline address and range. Open Project and follow a flora to its providers.
+> - Criterion `start-page` [test]: Open Meta with a directory, a file root, a nested method and no configured start page. Check that the selected directory leaves the main area empty and the default selects `/`. Check the initial selection in each case. Open a direct link to another item and check that it takes precedence.
+
 > **`A-example-parsing`**: **The explorer shows the interpretation supplied by the loaded flora**
 > Property: The playground and workspace dispatch to the same Wasm parsers. Bloom fixes paragraph boundaries before trying candidates. One complete reading wins over any partial readings. Multiple complete readings yield an ambiguity. Without a complete reading, retain a sole partial reading. Zero or several partial readings yield a host error declaration, retaining competing partial readings for inspection.
 > Authority: `D-flora-parsing`; `D-flora-grammar-format`; `R-inspection-parity`
@@ -65,6 +87,18 @@ Run `bloom inspect` for JSON or open `bloom serve` and select **Declarations**. 
 **Syntax** shows tokens, diagnostics, embedded declarations and alternative readings. Choose **Show in syntax** from the chart’s properties to select its original text. A quoted intent appears in the function body and syntax even though the Rust flora omits it from buds. A property reference alone adds no syntax, diagnostics or buds. Two identical charts have distinct identities within the snapshot. Identities can change after an edit.
 
 With the [demo flora](working-on-bloom.md#try-the-demo-flora) loaded, open `demo.functions` and enter `functions load, save, reset`. In **Buds**, select `save` and expand **Generated source and syntax**. Select the identifier to highlight it in `fn save() {}`. The original editor still contains the shorthand.
+
+## Follow a property into source
+
+In `examples/workspace`, open the declaration in `spec/implementation.bloom` and follow **target** in **Properties**. The demo flora writes the reference as follows.
+
+```bloom
+outline spec/storage.rs impl[Config] fn[load]
+```
+
+The property carries a workspace-relative path and two selector steps. Bloom finds the `Config` implementation, then its `load` method. The middle column highlights the method in the complete file. The outline column shows the selector and hashes. Open `spec/guide.md` in **Workspace** to see `demo.markdown` delegate a Rust fence to `rust.file`.
+
+A path alone selects the file. Use `fn[run]#2` for the second of two matching siblings or `field[#HASH]` with the displayed identity hash for an unnamed field. Missing or ambiguous targets leave an explanation beside the property. Inspect the same result in `bloom inspect` under `outlines` and the property's `$outline` field. The numeric target indexes the file's items only within that snapshot.
 
 ## Browse a grammar before writing any source
 

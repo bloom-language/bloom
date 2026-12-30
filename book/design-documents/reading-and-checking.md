@@ -40,7 +40,7 @@ Markdown is the initial content format requested by the HTML mdBook integration;
 
 ## Questions for implementation planning
 
-The evidence file schema and validation-context operations must be reconciled with the selected trust-but-verify release. The existing shared field-assignment question remains: several Rust prose criteria must use one consistent assignment rather than independently claiming the same implementation field.
+The evidence schema must retain the observations made through the host check context. The existing shared field-assignment question remains: several Rust prose criteria must use one consistent assignment rather than independently claiming the same implementation field.
 
 The mdBook adapter needs a concrete transport for occurrence markers and resource definitions through Markdown-to-HTML conversion. The tool installer needs a release source, cache layout, and package-to-CLI version mapping. These are prerequisites for the proposed implementation milestones; the user-visible outcomes and failure behavior are defined in the design.
 

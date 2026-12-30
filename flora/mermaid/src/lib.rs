@@ -2,6 +2,7 @@ use bloom_sdk::*;
 
 export_flora!(Vocabulary {
     name: "mermaid",
+    providers: &[],
     contexts: vec![],
     kinds: &[
         Definition {

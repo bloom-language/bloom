@@ -9,3 +9,5 @@ crate-type = ["cdylib"]
 
 [dependencies]
 bloom-sdk = { path = "../sdk" }
+syn = { version = "2", features = ["full"] }
+proc-macro2 = { version = "1", features = ["span-locations"] }

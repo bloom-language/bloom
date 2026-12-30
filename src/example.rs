@@ -73,9 +73,10 @@ pub enum Element {
 pub async fn parse(
     catalog: Arc<Catalog>,
     runtime: Arc<guest::Runtime>,
+    outlines: Arc<guest::outlines::Index>,
     Json(request): Json<Request>,
 ) -> Result<Json<Parse>, (StatusCode, String)> {
-    tokio::task::spawn_blocking(move || inspect(catalog, runtime, request).map(Json))
+    tokio::task::spawn_blocking(move || inspect(catalog, runtime, request, &outlines).map(Json))
         .await
         .map_err(|_| {
             (
@@ -89,6 +90,7 @@ pub fn inspect(
     catalog: Arc<Catalog>,
     runtime: Arc<guest::Runtime>,
     request: Request,
+    outlines: &guest::outlines::Index,
 ) -> Result<Parse, (StatusCode, String)> {
     if request.source.len() > 32768 {
         return Err((
@@ -105,6 +107,7 @@ pub fn inspect(
         guest::View::new(&request.source),
         Some(&request.kind),
         0,
+        outlines,
     )
     .map(|(_, result)| result)
     .map_err(|e| (StatusCode::UNPROCESSABLE_ENTITY, format!("{e:#}")))

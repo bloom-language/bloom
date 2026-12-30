@@ -3,8 +3,19 @@ use bloom_sdk::*;
 
 export_flora!(Vocabulary {
     name: "demo",
+    providers: &[Provider {
+        name: "markdown",
+        extensions: &["md"],
+        read: outline::markdown
+    }],
     contexts: vec![],
     kinds: &[
+        Definition {
+            name: "outline",
+            supports: &[("core", "top-level")],
+            parse: outline::reference,
+            grammar: None
+        },
         Definition {
             name: "bundle",
             supports: &[("core", "top-level")],
@@ -121,3 +132,5 @@ fn item(p: &mut Parser<'_>) -> Result<(), String> {
     p.instance.name = Some(p.ident("variable")?);
     Ok(())
 }
+
+mod outline;

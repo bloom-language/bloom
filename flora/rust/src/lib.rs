@@ -2,6 +2,11 @@ use bloom_sdk::*;
 
 export_flora!(Vocabulary {
     name: "rust",
+    providers: &[Provider {
+        name: "file",
+        extensions: &["rs"],
+        read: outline::rust_file
+    }],
     contexts: vec![],
     kinds: &[
         Definition {
@@ -87,3 +92,5 @@ fn structure(p: &mut Parser<'_>) -> Result<(), String> {
     }
     Ok(())
 }
+
+mod outline;

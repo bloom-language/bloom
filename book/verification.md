@@ -1,14 +1,14 @@
 # What does it mean to verify a program?
 
-Bloom represents a program in the [trust-but-verify](https://crates.io/crates/trust-but-verify) graph. Each declaration corresponds to one declaration node, distinct from the outline nodes that identify artifact items. [Source links](references.md) connect outline nodes to declarations. A labeled link from one declaration to another becomes an edge with that label. The validation criteria supplied by the kind become trust-but-verify criteria for the declaration.
+Bloom’s verification engine, `bloom-tbv`, represents a program as a graph. Each declaration corresponds to one declaration node, distinct from the outline nodes that identify artifact items. [Source links](references.md) connect outline nodes to declarations. A labeled link from one declaration to another becomes an edge with that label. The validation criteria supplied by the kind become criteria for the declaration.
 
-> **`A-declaration-graph`**: **The trust-but-verify graph preserves declarations, labeled links, and criteria**
-> Property: Each Bloom declaration corresponds to one trust-but-verify declaration node, distinct from artifact outline nodes. An authored declaration can have a source location without having an outline selector; a blossomed declaration can have neither source text nor a selector. Incoming source links preserve their owning outline node, target declaration node, and options and body. Each labeled link becomes an edge from the source declaration's node to the target declaration's node with the same label. Each validation criterion applies to its declaration in trust-but-verify. This holds for the original declaration and for every form reached through blossoming.
+> **`A-declaration-graph`**: **The verification graph preserves declarations, labeled links, and criteria**
+> Property: Each Bloom declaration corresponds to one declaration node, distinct from artifact outline nodes. An authored declaration can have a source location without having an outline selector; a blossomed declaration can have neither source text nor a selector. Incoming source links preserve their owning outline node, target declaration node, and options and body. Each labeled link becomes an edge from the source declaration's node to the target declaration's node with the same label. Each validation criterion applies to its declaration in trust-but-verify. This holds for the original declaration and for every form reached through blossoming.
 > Authority: `R-verification-graph`; `D-declaration-addresses`
 > - Criterion `nodes` [test]: Map two distinct declarations of the same kind, one with several criteria. Check that each declaration maps to exactly one node and that the two nodes are distinct.
 > - Criterion `distinct-identities` [test]: Embed a declaration in a Rust item’s comments and blossom it into a source-free declaration. Represent the Rust outline item and both declarations as three distinct nodes. Preserve a source link’s owning outline node, declaration target, and options and body without requiring a selector for either declaration.
 > - Criterion `labeled-edges` [test]: Map two differently labeled links between the same declarations. Check both resulting edges for the expected source, target, and label.
-> - Criterion `criteria` [test]: Map declarations with different sets of criteria. Inspect the trust-but-verify criteria for each node and compare them with the criteria for its declaration.
+> - Criterion `criteria` [test]: Map declarations with different sets of criteria. Inspect the criteria for each node and compare them with the criteria for its declaration.
 > - Criterion `verify-every-form` [test]: Let A blossom into B and C, and B into D. Give each form a distinguishable criterion. Make the criteria for A and D fail and those for B and C pass. Verify the program and check that all four results are present on their respective nodes.
 
 A single node can have several criteria. In the Rust flora, finding the implementation of `Character` and checking its field coverage are distinct questions about the same declaration. The Rust flora defines what counts as a match in each case.
@@ -18,6 +18,15 @@ A criterion can have a Markdown translation suitable for an LLM prompt. A flora 
 ## Verifying blossoms
 
 Bloom checks each declaration’s criteria on that declaration’s unblossomed form. If its kind also supplies a blossom rule, Bloom applies the rule and follows the same process for each resulting declaration. For example, if A blossoms into B and C, and B blossoms into D, then A, B, C, and D all coexist in the graph. B has its own criteria even though it is both a product of A and the source of D. A failed criterion on A leaves B, C, and D with their own checks and results.
+
+## Observations and reuse
+
+> **`A-check-observations`**: **The host tracks what each check observes**
+> Property: Bloom records lookups, result sets and reads through the check context. Reuse requires those observations to remain valid. A check can depend on the names of an item's children without reading their bodies.
+> Authority: `R-verification-graph`; `R-verification-workflow`
+> - Criterion `lookup` [test]: Record an empty lookup, add a matching item and check that the result needs reassessment. Repeat with a unique lookup that becomes ambiguous.
+> - Criterion `granularity` [test]: Have one check list method names and another read the exact source of a method. Edit only that method's body. Only the source observation changes. Rename the method and check that the name list also changes.
+> - Criterion `scheme` [test]: Change a provider's fingerprint scheme while retaining its digest. Require reassessment of a check that depended on that fingerprint.
 
 ## Evidence and checking
 
@@ -32,7 +41,7 @@ Bloom checks each declaration’s criteria on that declaration’s unblossomed f
 
 A declaration’s criteria turn its meaning into questions the verifier can assess. A concrete Rust field can be checked directly against its implementation. An intent may need an explanation identifying the relevant fields and why their representation meets the stated purpose. A requirement can draw on several artifacts or declarations.
 
-Evidence files carry that explanation and its supporting references. They are project files that authors can inspect, edit, and version alongside source. Their representation is the trust-but-verify evidence representation used by Bloom; the CLI reports the paths it reads or writes rather than making the tutorial depend on a fixed filename layout.
+Evidence files carry that explanation and its supporting references. They are project files that authors can inspect, edit, and version alongside source. The CLI reports the paths it reads or writes.
 
 `bloom evidence author --all` asks the evidence author to prepare candidates for eligible criteria. It can report that it lacks sufficient support. Its output is reviewable evidence, not a successful verification result. `bloom check` assesses the project using the current declarations, artifacts, and evidence. It does not author or repair evidence as a side effect.
 

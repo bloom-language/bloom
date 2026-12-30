@@ -1,6 +1,6 @@
 # Flora component interface
 
-Every flora implements the same WIT world. Bloom supplies the trust-but-verify context when it asks a declaration to check a criterion.
+Every flora implements the same WIT world. Bloom supplies a host-owned check context when it asks a declaration to check a criterion.
 
 > **`A-flora-component`**: **Bloom checks kinds through a shared WebAssembly component interface**
 > Property: The [WIT draft](#wit-draft) extends the snapshot interface with verification and presentation. Each kind receives a borrowed Bloom context and a source view. Bloom wraps a returned flora declaration and mediates calls between components. Declarations expose shallow diagnostics, syntax, properties, contents and logical buds. Criterion resources assess through a borrowed check context.
@@ -12,6 +12,52 @@ Every flora implements the same WIT world. Bloom supplies the trust-but-verify c
 > - Criterion `validate-link` [test]: Invoke validation on two instances of one kind. Through the supplied host context inspect each link’s source node and return different decisions based on instance contents and link inputs. Report an error for rejection or a failed call, retaining the explanation and source location; acceptance does not mark a criterion satisfied.
 > - Criterion `blossom-products` [test]: Generate source for a kind in another flora and request its parsing. Supply component `Foo`, distinct from the optional declaration name, and return the resulting host handle from `buds`. Return a second child from a different flora in the same list and read the expected contents through each handle. Resolve that address and call the retained declaration in its owning component without an outline selector.
 > - Criterion `enclosing-outlines` [test]: Instantiate identical diagrams under sibling functions with distinct implementation outline IDs supplied through context values. Trace both requests through the host to the selected flowchart kind. Inspect each child through its returned handle and observe its own enclosing subject; a standalone child receives no invented enclosing subject. Preserve multiple enclosing subjects when the context contract requires them.
+
+## Outlining source files
+
+Bloom asks a flora to outline a source. The flora decides what counts as an item and how to recognize it. Two flora can share the Rust library `bloom-outline` while remaining independently built WebAssembly components.
+
+```mermaid
+flowchart TB
+    accTitle: How Bloom obtains outlines from flora
+    accDescr: The host calls Rust and Markdown providers through WIT. Each component can compile the same outline library into its own Wasm binary. Markdown can request a Rust outline through the host.
+    H["Bloom host<br/>Workspace discovery · Outline lookup<br/>Source mapping · Evidence tracking"]
+    R["Rust flora · Wasm<br/>Declaration kinds · Outline providers"]
+    M["Markdown flora · Wasm<br/>Declaration kinds · Outline providers"]
+    L["bloom-outline · Optional Rust library<br/>Tree-sitter · Language profiles<br/>Fingerprints · Attachments · Structural search"]
+    H -->|WIT| R
+    H -->|WIT| M
+    M -->|Request a Rust outline via WIT| H
+    R -.->|Compiles in| L
+    M -.->|Compiles in| L
+```
+
+The solid arrows show calls at runtime. The dotted arrows show build dependencies. A flora can use a different parser and still participate through the same WIT interface.
+
+### Mapping a span back to a file
+
+In the example workspace, the Rust fence in `spec/guide.md` opens on line 5. The Markdown provider passes the code between the fences to `rust.file`. For Rust, `pub fn example()` begins at byte zero. The statement on the second line of that input appears on line 7 of the file. **Source mapping** is how Bloom translates the local byte range of that statement into the range Meta highlights in the original document.
+
+Bloom retains the origin of each `source.slice` privately. Adding a paragraph above the fence moves the highlight in the file while leaving the Rust input and its local ranges unchanged. A source assembled from several comments needs a mapping for each retained piece, since the provider can strip a separate comment prefix on every line. Generated text can have no corresponding file range.
+
+### Discovering declarations within an outline
+
+Each provider chooses which regions of an item's source it offers for Bloom discovery. A Rust provider can group adjacent doc comments and strip their prefixes. A Markdown provider can skip directives inside example fences. The provider reports the regions and their owning item. Bloom parses the declarations within them using the loaded vocabulary. An item can have attachments without contributing any declarations.
+
+> **`A-outline-providers`**: **Flora compose source outlines through Bloom**
+> Property: A named provider receives a source and returns a `flora-outline`. Bloom wraps each local item on demand and retains already wrapped subtrees. An `outline-id` in a property addresses an item in the inspected workspace by path and selector.
+> Authority: `D-host-mediated-resources`; `R-workspace-inspection`; `R-inspection-parity`
+> - Criterion `composition` [test]: Return a local Markdown heading and delegate a fenced source slice to Rust. Follow the wrapped function to its original bytes and line in the Markdown file.
+> - Criterion `selectors` [test]: Resolve a nested method from a declaration in an earlier file. Report ambiguous siblings until an ordinal selects one. Compare the selected source in Meta with the inspection snapshot.
+> - Criterion `hashes` [test]: Edit a named function body. Check that the content hash changes and the identity hash stays the same. Select an unnamed item by its displayed identity hash.
+> - Criterion `fingerprints` [test]: Edit the body of a method. Check that the enclosing implementation's structural fingerprint changes, its own fingerprint remains stable and a sibling method retains both fingerprints. Reformat whitespace ignored by the language and check that only the exact byte hash changes.
+> - Criterion `recovery` [test]: Introduce a syntax error beside an intact method. Keep the method selectable and map the provider's local diagnostic to the original file.
+> - Criterion `regions` [test]: Put the same Bloom directive in a Rust doc comment, a Rust string, Markdown prose and a Markdown example fence. Discover only the comment and prose declarations. Check their enclosing items and original source ranges.
+> - Criterion `boundaries` [test]: Exclude a source from discovery and reference it from a property. Keep the declaration visible and report the unresolved target without loading the excluded file.
+
+A provider advertises the file extensions it handles. To delegate a slice, call `bloom-context.outline-source` with a qualified provider and the slice. Each `flora-outline-child` is either `local(flora-outline)` or `wrapped(outline)`. Bloom retains the owning component and caches the children of each wrapper. The provider needs no identity allocator.
+
+Bloom hashes each item's exact source bytes. The provider supplies a versioned fingerprint scheme, a structural fingerprint covering the item and its descendants, and an own fingerprint excluding descendants. This lets a check depend on the enclosing implementation separately from any one method. A change of scheme invalidates comparisons under the old rules. A provider supplies the identity hash used to address anonymous items. Siblings with the same kind and label use one-based ordinals in source order.
 
 ## Constructing declarations
 
@@ -31,11 +77,11 @@ variant flora-declaration-child {
 }
 ```
 
-The same decision will apply to outline providers. A future `flora-outline-child` can carry a locally constructed outline item or a wrapped subtree supplied by another provider.
+Outline providers use the same pattern for [source items](#A-outline-providers).
 
 For a local child, Bloom obtains the kind and input from the implementation. A direct parse already supplies both. The host calls `buds` on demand and retains the result, including a failure. Readers of the host resource receive ordinary `declaration` handles.
 
-A declaration returns named `property-value` variants. Use `json` for plain data and `declaration-ref` for a local or wrapped child. Guest-owned `property-list` and `property-object` resources nest these values. Field names are unique within an object. Bloom reserves `$declaration` for references in the [inspection snapshot](inspection.md#inspect-the-constructed-declarations). Multiple references to the same wrapped declaration lead to one record.
+A declaration returns named `property-value` variants. Use `json` for plain data and `declaration-ref` for a local or wrapped child. Guest-owned `property-list` and `property-object` resources nest these values. Field names are unique within an object. Use `outline-ref` for an item addressed by a file path and selector. Bloom reserves `$declaration` and `$outline` for references in the [inspection snapshot](inspection.md#inspect-the-constructed-declarations). Multiple references to the same wrapped declaration lead to one record.
 
 ### Worked example: a Rust function with a Mermaid flowchart
 

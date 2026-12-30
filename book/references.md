@@ -111,7 +111,7 @@ This section describes when persistence occurs.
 
 In Rust, the source language’s comment attachment identifies the owning item, including when attributes intervene. Link directives use the same consecutive `//` or `///` comment extraction and source mapping as [declaration sections](parsing.md#writing-declarations-in-rust-comments). A directive must close within its comment run. Source text inside strings is not scanned as comments.
 
-Bloom consumes the outline structure supplied by trust-but-verify. It does not define new `{outline}` or `{linked}` directives. A link’s body is input to validation, distinct from the source artifact’s content. The `{bloom}` directive introduces declarations; a `{bloom:link}` body is not recursively scanned for declarations or links.
+Bloom uses the selector model from trust-but-verify. [Flora providers](component.md#A-outline-providers) supply the outline structure through WebAssembly. It does not define new `{outline}` or `{linked}` directives. A link’s body is input to validation, distinct from the source artifact’s content. The `{bloom}` directive introduces declarations; a `{bloom:link}` body is not recursively scanned for declarations or links.
 
 ## Two kinds of node
 

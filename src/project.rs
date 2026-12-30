@@ -13,6 +13,8 @@ use std::{
 #[derive(Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 struct Manifest {
+    #[serde(rename = "start-page")]
+    start_page: Option<String>,
     discovery: Discovery,
     flora: BTreeMap<String, Dependency>,
 }
@@ -27,10 +29,8 @@ struct Discovery {
 #[serde(default, deny_unknown_fields)]
 struct Extensions {
     bloom: Option<bool>,
-    #[serde(rename = "md")]
-    _md: Option<bool>,
-    #[serde(rename = "rs")]
-    _rs: Option<bool>,
+    md: Option<bool>,
+    rs: Option<bool>,
 }
 
 #[derive(Deserialize)]
@@ -42,9 +42,11 @@ enum Dependency {
 }
 
 pub struct Project {
+    pub start_page: Option<String>,
     pub root: PathBuf,
     pub src: PathBuf,
     pub bloom: bool,
+    pub disabled_extensions: Vec<String>,
     pub catalog: Arc<Catalog>,
     pub runtime: Arc<guest::Runtime>,
 }
@@ -172,9 +174,18 @@ impl Project {
             lock.persist(root.join("Bloom.lock"))?;
         }
         Ok(Self {
+            start_page: config.start_page,
             root,
             src,
             bloom: config.discovery.extensions.bloom.unwrap_or(true),
+            disabled_extensions: [
+                ("rs", config.discovery.extensions.rs),
+                ("md", config.discovery.extensions.md),
+            ]
+            .into_iter()
+            .filter(|(_, flag)| *flag == Some(false))
+            .map(|(ext, _)| ext.to_owned())
+            .collect(),
             catalog: Arc::new(catalog),
             runtime,
         })

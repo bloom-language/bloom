@@ -1,3 +1,5 @@
+start-page = "spec/storage.rs#impl[Config]/fn[load]"
+
 [discovery]
 src = "spec"
 

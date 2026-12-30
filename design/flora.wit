@@ -27,6 +27,7 @@ interface identity {
 /// Bloom declarations and the values exchanged when analyzing or checking them.
 interface declarations {
     use inspection.{bloom-context, declaration, diagnostic, source, token-highlight};
+    use graph.{outline-id};
     use verification.{check-context, check-error};
     use rendering.{format, rendered, render-error};
     use graph.{node-id, link, declaration-name, criterion-name, natural-language};
@@ -45,10 +46,11 @@ interface declarations {
         embedded(flora-declaration-child),
     }
 
-    /// Plain JSON cannot contain the reserved key $declaration.
+    /// Plain JSON cannot contain the reserved keys $declaration or $outline.
     variant property-value {
         json(string),
         declaration-ref(flora-declaration-child),
+        outline-ref(outline-id),
         sequence(property-list),
         object(property-object),
     }
@@ -398,6 +400,18 @@ interface inspection {
         end: u32,
     }
 
+    record outline-provider-id { flora: string, provider: string }
+    /// A subtree has no file address until attached to a workspace tree.
+    resource outline {
+        identity-hash: func() -> string;
+        content-hash: func() -> string;
+        kind: func() -> string;
+        name: func() -> option<list<string>>;
+        input: func() -> source;
+        children: func() -> result<list<outline>, string>;
+        clone: func() -> outline;
+    }
+
     /// An immutable view. Byte zero is the beginning of this view.
     /// Bloom privately retains the mapping to the enclosing source, buffer,
     /// file or generated text. No parent text, file offset or line is exposed.
@@ -465,6 +479,7 @@ interface inspection {
     /// Scoped to the current candidate or declaration. Recursive calls
     /// receive their own scope. Discarded attempts cannot publish entries.
     resource bloom-context {
+        outline-source: func(provider: outline-provider-id, input: borrow<source>) -> result<outline, string>;
         context: func() -> option<context-id>;
         options: func() -> list<link-option>;
 
@@ -610,10 +625,29 @@ interface verification {
 
 /// The contexts and kinds a flora makes available to Bloom.
 interface kinds-and-contexts {
-    use inspection.{bloom-context, flora-name, context-id, context-name, source};
+    use inspection.{bloom-context, flora-name, context-id, context-name, source, outline};
     use declarations.{flora-declaration};
     use directory.{directory};
     use graph.{node-id, link-option, option-name, natural-language};
+
+    variant flora-outline-child {
+        local(flora-outline),
+        wrapped(outline),
+    }
+
+    resource flora-outline {
+        kind: func() -> string;
+        name: func() -> option<list<string>>;
+        input: func() -> source;
+        /// Returned once, in source order. Children use slices of this input.
+        children: func() -> list<flora-outline-child>;
+    }
+
+    resource outline-provider {
+        name: func() -> string;
+        extensions: func() -> list<string>;
+        outline-source: func(bloom: borrow<bloom-context>, input: borrow<source>) -> result<flora-outline, string>;
+    }
 
     /// Defines where declarations appear, what they constrain, and the values
     /// the enclosing declaration supplies when instantiating them.
@@ -672,6 +706,7 @@ interface kinds-and-contexts {
       contexts: func() -> list<context>;
 
       kinds: func() -> list<kind>;
+      outline-providers: func() -> list<outline-provider>;
     }
 
     /// Discover the vocabulary exported by this component.

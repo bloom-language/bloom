@@ -17,7 +17,7 @@
 > Source: The proposed `bloom` executable and the `habeas` evidence workflow.
 
 > **`R-workspace-inspection`**: **Authors can explore how Bloom reads their workspace**
-> Statement: Provide a Meta view through `bloom serve` where authors can search and filter top-level declarations, inspect each declaration’s selected parse alongside its original source, and follow links into the kinds and contexts supplied by loaded flora. Authors can browse loaded vocabulary and read each exported grammar before Bloom discovers or parses any source. Inspection must work independently of verification and flora-specific presentation.
+> Statement: Make project source the starting point for Meta in `bloom serve`. Authors can browse workspace files, navigate the current file by outline and start at a project-defined directory, file or outline item. A directory selection leaves the main area empty. The default selection is the workspace root. They can search and filter top-level declarations, inspect each declaration’s selected parse alongside its original source, and follow links into the kinds and contexts supplied by loaded flora. Authors can browse loaded vocabulary and read each exported grammar before Bloom discovers or parses any source. Inspection must work independently of verification and flora-specific presentation.
 > Source: Developing independently authored grammars against examples in the current workspace.
 
 > **`R-inspection-parity`**: **Agents can inspect everything authors see in Meta**
@@ -40,9 +40,9 @@
 > Statement: A flora opens a declaration list by choosing a context. Another flora can contribute matching kinds without editing the enclosing parser. Bloom invokes each eligible component and returns host declaration handles. Core contributes quoted intent to requirement and function bodies.
 > Source: The design of `paragraphs[#context]` as a context shared across flora.
 
-> **`R-verification-graph`**: **Bloom programs can be verified through trust-but-verify**
-> Statement: Preserve each declaration, its relationships to other declarations, and its criteria when representing a program in trust-but-verify.
-> Source: The choice of [trust-but-verify](https://crates.io/crates/trust-but-verify) as Bloom's verification library and its node, labeled-edge, and criterion model.
+> **`R-verification-graph`**: **Bloom verifies programs through a graph of observable subjects**
+> Statement: Preserve declarations, outline items, labeled relationships and criteria in the verification graph. The host records the observations each check makes so Bloom can determine when its result remains applicable.
+> Source: The [trust-but-verify](https://crates.io/crates/trust-but-verify) model of criteria, evidence and tracked observations.
 
 > **`R-rust-declaration-intent`**: **Authors can specify Rust declarations at mixed levels of detail**
 > Statement: Let authors use Rust declaration syntax for the structure they know and intention expressions for details they want to describe in words. Function bodies admit both intent expressions and items supporting the core flora’s `#code`. Let a Rust source comment identify the Bloom declaration implemented by a struct.

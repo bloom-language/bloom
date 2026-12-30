@@ -105,6 +105,9 @@ Trace a function from the filtered root list through its nested parse and gramma
 
 - [x] Load implicit core, resolve short registry names and package overrides, validate exported names, and build local and registry components for a single manifest.
 - [x] Discover standalone roots and inspect their locations, trees, children and diagnostics.
+- [x] Build the [source browser](inspection.md#A-source-browser) with Workspace, Declarations and Project navigation, a file outline and an optional `start-page`.
+- [ ] Add the optional `bloom-outline` library and provider-supplied discovery regions. Map stripped comment runs back to their original source ranges.
+- [x] Follow outline properties into Rust files and compose Markdown and Rust providers in the inspection snapshot.
 - [ ] Combine nested manifests, inherited dependencies and local shadows in a shared mirror and lockfile.
 - [ ] Read `.bloom`, `.md`, and `.rs` sources with nearest-manifest ownership and exclusions.
 - [ ] Implement paragraph grouping, selectors, Rust comment extraction, and source mapping.
@@ -126,6 +129,9 @@ Equivalent declarations in all supported source forms have the same meanings, wi
 
 - **Anchor coverage:** [A-project-configuration](configuration-and-build.md#A-project-configuration) · `manifest`, `discovery-schema`, `flora-requirements`, `exported-name`, `workspace-flora` — Full; [A-project-sources](configuration-and-build.md#A-project-sources) · `discovery`, `source-forms`, `nested-ownership`, `excluded-files` — Full; [A-declaration-paragraph](parsing.md#A-declaration-paragraph) · `extent`, `indented-continuation`, `balance`, `comment-extent`, `literal-extent`, `unique-reading`, `unqualified-section` — Full; [A-standalone-declarations](parsing.md#A-standalone-declarations) · `flora-selector`, `mixed-declarations`, `comments`, `rust-attribute` — Full; [A-markdown-declarations](parsing.md#A-markdown-declarations) · `selector-scope`, `sequence`, `nested-directive`, `fence-forms`, `surrounding-prose` — Full; [A-rust-comment-declarations](parsing.md#A-rust-comment-declarations) · `comment-forms`, `body-preservation`, `lexical-scope`, `section-boundary`, `source-location` — Full; [A-core-requirement](core.md#A-core-requirement) · `named-body`, `body-paragraphs`, `markdown-extent`, `declaration-boundary` — Full.
 - **Evidence:** Partial. The working tree based on `5fe0bd8` exercises recursive discovery, an empty manifest, exclusions, source directory selection, disabled discovery, unavailable Rust, mixed declarations, duplicate anonymous roots, unconsumed source after parser recovery, and selector scope and errors in `tests/examples/workspace.rs`. The requirement fixtures check mandatory braces, paragraph separation, apostrophes, unmatched braces inside prose and multiple distinct intent nodes. Verification granularity remains open. Markdown and source comment extraction, full documentation comments, qualified sequences and combined nested projects remain open.
+
+- **Source browser evidence:** [A-source-browser](inspection.md#A-source-browser) · `navigation`, `entry-points`, `start-page`, `unavailable`. The workspace fixtures exercise manifest lookup and discovery boundaries. The browser suite checks directory selection, full-file navigation, sidebar modes, direct links and fallback.
+- **Outline evidence:** [A-outline-providers](component.md#A-outline-providers) · `composition`, `selectors`, `hashes`, `boundaries`. See `tests/examples/outlines.rs` and the property navigation in `tests/explore.cjs`. These fixtures exercise display lookup. Link validation remains open.
 
 #### Flora selection and instantiation {#bloom-sources-flora}
 
@@ -150,7 +156,7 @@ Authored declaration references resolve independently of the referring file, and
 
 **Status:** Proposed
 
-**Dependencies:** `bloom-sources`. Agree on the trust-but-verify integration, evidence representation and applicability rules, and host validation-context operations. Resolve how multiple Rust prose criteria share one [field assignment](verifying-character.md#assigning-fields-and-assessing-intent).
+**Dependencies:** `bloom-sources`. Implement [tracked observations](verification.md#A-check-observations) in `bloom-tbv`. Agree on the evidence representation and applicability rules, and host validation-context operations. Resolve how multiple Rust prose criteria share one [field assignment](verifying-character.md#assigning-fields-and-assessing-intent).
 
 **Design basis:** [Introduction](program.md), [Verification](verification.md), [Core requirements](core.md), [Rust verification](verifying-character.md), and [CLI](cli.md).
 

@@ -22,9 +22,7 @@ These incoming source links are separate from the outgoing declaration-to-declar
 
 ## Declaration nodes and outline nodes
 
-We considered making Bloom declarations outline nodes. The inspected trust-but-verify model identifies artifact items with a file path and language-specific outline selector, and associates comments with owning items. That provides the source of a comment link. It does not provide a natural identity for every synthesized declaration.
-
-The source inspection used the local trust-but-verify crate at revision `c5360d0d`: `outline/contents.rs` for paths and selectors, outline items and attachments for comment ownership, and `domain.rs` for graph node addressing. This was design research, not an executed integration test.
+An outline selector identifies an artifact item within a file. The provider attaches comments to their owning items, giving each comment link a source. Declarations have separate addresses because a synthesized declaration may have no source location.
 
 Declaration nodes therefore remain distinct. A declaration can be embedded in a Rust comment while the enclosing Rust item has its own outline node. A blossom can exist without source text. Neither case requires a fabricated artifact selector.
 
@@ -34,7 +32,7 @@ Inspection of `outline/markdown.rs`, `outline/markdown_tests.rs`, and `md/requir
 
 Bloom uses the nearest enclosing outline container outside the `{bloom:link}` directive as its source. The directive’s block and body descendants are excluded. Rust continues to use the owning item supplied by comment attachment. This makes source ownership independent of the two fence forms even though their internal Markdown outlines differ.
 
-Creating or naming outline regions belongs to trust-but-verify. The possible `{outline}` naming convention and `{linked}` convenience syntax are deferred to [habeas-codicem#77](https://github.com/nikomatsakis/habeas-codicem/issues/77); Bloom adds neither construct. Existing Markdown containers already provide owners. The distinction remains useful: a link body is input to validation, while the enclosing artifact’s content is the subject being linked.
+The outline provider creates and names outline regions. The possible `{outline}` naming convention and `{linked}` convenience syntax are deferred to [habeas-codicem#77](https://github.com/nikomatsakis/habeas-codicem/issues/77); Bloom adds neither construct. Existing Markdown containers already provide owners. The distinction remains useful: a link body is input to validation, while the enclosing artifact’s content is the subject being linked.
 
 ## Blossoming adds path components
 

@@ -33,6 +33,30 @@ interface construction {
         capture: string,
     }
 
+    record outline-provider-id { flora: string, provider: string }
+    variant outline-label { named(list<string>), hash(string) }
+    record selector-step {
+        kind: string,
+        label: outline-label,
+        /// One-based among siblings sharing kind and label.
+        ordinal: option<u32>,
+    }
+    record outline-id {
+        path: string,
+        /// An empty selector addresses the file root.
+        selector: list<selector-step>,
+    }
+    /// A subtree has no file address until attached to a workspace tree.
+    resource outline {
+        identity-hash: func() -> string;
+        content-hash: func() -> string;
+        kind: func() -> string;
+        name: func() -> option<list<string>>;
+        input: func() -> source;
+        children: func() -> result<list<outline>, string>;
+        clone: func() -> outline;
+    }
+
     record vocabulary-kind { flora: string, kind: list<string> }
     record context-id { flora: string, name: string }
     record option-name { text: string }
@@ -58,6 +82,8 @@ interface construction {
     /// Scoped to the current candidate or declaration. Recursive calls
     /// receive their own scope. Discarded attempts publish no results.
     resource bloom-context {
+        /// Explicit dispatch, including on a slice of the current source.
+        outline-source: func(provider: outline-provider-id, input: borrow<source>) -> result<outline, string>;
         context: func() -> option<context-id>;
         options: func() -> list<link-option>;
 
@@ -91,7 +117,26 @@ interface construction {
 /// Each flora implements these resources.
 interface kinds-and-contexts {
     use construction.{bloom-context, context-id, declaration, diagnostic,
-                      source, token-highlight};
+                      source, token-highlight, outline, outline-id};
+
+    variant flora-outline-child {
+        local(flora-outline),
+        wrapped(outline),
+    }
+
+    resource flora-outline {
+        kind: func() -> string;
+        name: func() -> option<list<string>>;
+        input: func() -> source;
+        /// Returned once, in source order. Children use slices of this input.
+        children: func() -> list<flora-outline-child>;
+    }
+
+    resource outline-provider {
+        name: func() -> string;
+        extensions: func() -> list<string>;
+        outline-source: func(bloom: borrow<bloom-context>, input: borrow<source>) -> result<flora-outline, string>;
+    }
 
     /// Each local occurrence transfers a new implementation to Bloom.
     /// A wrapped occurrence keeps the original host handle and owner.
@@ -106,10 +151,11 @@ interface kinds-and-contexts {
         embedded(flora-declaration-child),
     }
 
-    /// Plain JSON cannot contain the reserved key $declaration.
+    /// Plain JSON cannot contain the reserved keys $declaration or $outline.
     variant property-value {
         json(string),
         declaration-ref(flora-declaration-child),
+        outline-ref(outline-id),
         sequence(property-list),
         object(property-object),
     }
@@ -177,6 +223,7 @@ interface kinds-and-contexts {
         name: func() -> string;
         contexts: func() -> list<context>;
         kinds: func() -> list<kind>;
+        outline-providers: func() -> list<outline-provider>;
     }
     create: func() -> flora;
 }

@@ -233,6 +233,9 @@ fn short_registry_name_selects_prefixed_package() -> Result<()> {
         crate-type = ["cdylib"]
         [dependencies]
         bloom-sdk = {{ path = "{checkout}/flora/sdk" }}
+        syn = {{ version = "2", features = ["full"] }}
+        proc-macro2 = {{ version = "1", features = ["span-locations"] }}
+
     "#
     );
     let project = BloomFixture::new()

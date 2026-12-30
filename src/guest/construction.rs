@@ -4,6 +4,7 @@ use super::exports::bloom::flora::kinds_and_contexts::{
     FloraDeclarationChild, PropertyValue, SyntaxElement,
 };
 use super::{Discovery, Runtime, State, bloom::flora::construction::*};
+pub mod outlines;
 mod properties;
 use crate::{catalog::Catalog, example, paragraphs};
 use anyhow::{Context, Result, ensure};
@@ -242,9 +243,11 @@ impl Scope {
             }
         }
     }
-    fn attempt(&self, input: &View, kind: &str) -> Result<Option<Live>> {
-        ensure!(self.depth < 16, "Example nesting exceeds 16 declarations");
-        let (owner, local) = kind.split_once('.').context("Unqualified kind")?;
+    fn instantiate(
+        &self,
+        owner: &str,
+        input: &View,
+    ) -> Result<(Store<State>, Discovery, Resource<View>)> {
         let runtime = &self.session.runtime;
         let component = runtime.components.get(owner).context("Unknown flora")?;
         let mut table = ResourceTable::new();
@@ -262,6 +265,12 @@ impl Scope {
             },
         );
         let bindings = Discovery::instantiate(&mut store, component, &runtime.linker)?;
+        Ok((store, bindings, source))
+    }
+    fn attempt(&self, input: &View, kind: &str) -> Result<Option<Live>> {
+        ensure!(self.depth < 16, "Example nesting exceeds 16 declarations");
+        let (owner, local) = kind.split_once('.').context("Unqualified kind")?;
+        let (mut store, bindings, source) = self.instantiate(owner, input)?;
         let api = bindings.bloom_flora_kinds_and_contexts();
         let flora = api.call_create(&mut store)?;
         let mut selected = None;
@@ -442,6 +451,19 @@ impl HostSource for State {
     }
 }
 impl HostBloomContext for State {
+    fn outline_source(
+        &mut self,
+        _: Resource<BloomContext>,
+        provider: OutlineProviderId,
+        input: Resource<View>,
+    ) -> Result<Result<Resource<outlines::Handle>, String>> {
+        let scope = self.scope(None)?;
+        let key = format!("{}.{}", provider.flora, provider.provider);
+        match scope.outline(&key, self.table.get(&input)?) {
+            Ok(node) => Ok(Ok(self.table.push(node)?)),
+            Err(e) => Ok(Err(format!("{e:#}"))),
+        }
+    }
     fn context(&mut self, _: Resource<BloomContext>) -> Result<Option<ContextId>> {
         Ok(self.frame()?.scope.context.clone())
     }
@@ -559,6 +581,7 @@ pub fn analyze(
     input: View,
     target: Option<&str>,
     offset: u32,
+    outlines: &outlines::Index,
 ) -> Result<(Range<usize>, example::Parse)> {
     let session = Arc::new(Session {
         catalog,
@@ -580,6 +603,7 @@ pub fn analyze(
     };
     let range = root.input.range.clone();
     let mut snapshot = Snapshot {
+        outlines,
         offset,
         ids: BTreeMap::new(),
         visited: BTreeSet::new(),
@@ -600,7 +624,8 @@ pub fn analyze(
 }
 
 // Use snapshot-local labels. No losing candidate can affect displayed IDs.
-struct Snapshot {
+struct Snapshot<'a> {
+    outlines: &'a outlines::Index,
     offset: u32,
     ids: BTreeMap<u32, u32>,
     visited: BTreeSet<u32>,
@@ -609,7 +634,7 @@ struct Snapshot {
     parse: example::Parse,
 }
 
-impl Snapshot {
+impl Snapshot<'_> {
     fn label(&mut self, id: u32) -> u32 {
         let next = self.offset + self.ids.len() as u32 + 1;
         *self.ids.entry(id).or_insert(next)
@@ -685,7 +710,7 @@ impl Snapshot {
                     children.insert(child.id, child);
                 }
             }
-            properties = g.fields(fields, &mut |child| {
+            properties = g.fields(fields, self.outlines, &mut |child| {
                 let id = child.id;
                 referenced.push(id);
                 children.insert(id, child);

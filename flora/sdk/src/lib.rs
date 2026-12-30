@@ -8,8 +8,8 @@ wit_bindgen::generate!({
 pub use exports::bloom::flora::kinds_and_contexts::*;
 
 pub use bloom::flora::construction::{
-    BloomContext, ContextId, Declaration, Diagnostic, Severity, Source, Span, TokenHighlight,
-    VocabularyKind,
+    BloomContext, ContextId, Declaration, Diagnostic, Outline, OutlineId, OutlineLabel,
+    OutlineProviderId, SelectorStep, Severity, Source, Span, TokenHighlight, VocabularyKind,
 };
 pub use serde_json::{Value, json};
 
@@ -46,6 +46,7 @@ impl Buds {
 }
 
 pub enum Property {
+    Outline(OutlineId),
     Data(Value),
     Declaration(Declaration),
     Local(Instance),
@@ -55,6 +56,7 @@ pub enum Property {
 impl Property {
     fn build(self) -> PropertyValue {
         match self {
+            Self::Outline(id) => PropertyValue::OutlineRef(id),
             Self::Data(value) => PropertyValue::Json(value.to_string()),
             Self::Declaration(d) => PropertyValue::DeclarationRef(Child::Wrapped(d)),
             Self::Local(d) => PropertyValue::DeclarationRef(d.local()),
@@ -168,7 +170,9 @@ impl GuestFloraDeclaration for Exported {
     }
 }
 
+mod outline;
 mod parser;
+pub use outline::*;
 pub use parser::Parser;
 pub type Read = fn(&mut Parser<'_>) -> Result<(), String>;
 
@@ -176,6 +180,7 @@ pub struct Vocabulary {
     pub name: &'static str,
     pub contexts: Vec<Context>,
     pub kinds: &'static [Definition],
+    pub providers: &'static [Provider],
 }
 
 #[derive(Clone, Copy)]
@@ -187,6 +192,13 @@ pub struct Definition {
 }
 
 impl GuestFlora for Vocabulary {
+    fn outline_providers(&self) -> Vec<OutlineProvider> {
+        self.providers
+            .iter()
+            .copied()
+            .map(OutlineProvider::new)
+            .collect()
+    }
     fn name(&self) -> String {
         self.name.into()
     }
@@ -229,6 +241,8 @@ macro_rules! export_flora {
             type PropertyObject = $crate::Fields;
             type Flora = $crate::Vocabulary;
             type Kind = $crate::Definition;
+            type FloraOutline = $crate::OutlineNode;
+            type OutlineProvider = $crate::Provider;
             fn create() -> $crate::Flora { $crate::Flora::new($vocabulary) }
         }
         $crate::export!(Component with_types_in bloom_sdk);

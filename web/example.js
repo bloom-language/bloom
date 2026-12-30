@@ -1,6 +1,7 @@
 const samples = {
   "core.intent": "''Load the configuration.''",
   "demo.bundle": "bundle load",
+  "demo.outline": "outline spec/storage.rs impl[Config] fn[load]",
   "demo.item": "load",
   "demo.chart": "flowchart { start --> finish }",
   "demo.functions": "functions load, save, reset",
@@ -11,6 +12,12 @@ const samples = {
   "mermaid.sequence-diagram": "sequenceDiagram {\n    Alice ->> Bob: Hello\n}",
 };
 const drafts = new Map();
+
+export function selectorText(selector) {
+  return selector.map(({kind,label,ordinal}) =>
+    kind+"["+(label.named?.join("::") ?? "#"+label.hash)+"]"+(ordinal ? "#"+ordinal : "")
+  ).join(" ");
+}
 
 export function example(kind, snapshot) {
   const panel = document.createElement("section");
@@ -291,6 +298,18 @@ function showProperties(panel, item, records, targets, open, back, showSyntax) {
   function render(value) {
     if (value === null) return node("span", "None", "empty");
     if (typeof value !== "object") return node("span", String(value), "scalar");
+    if (Object.hasOwn(value, "$outline")) {
+      const {path,selector} = value.$outline;
+      const title = [path, selectorText(selector)].filter(Boolean).join(" ");
+      if (value.error) {
+        const missing = node("div",title,"scalar");
+        missing.append(node("p",value.error,"error"));
+        return missing;
+      }
+      const link = node("a",title,"outline-reference");
+      link.href = "#/outline/"+encodeURIComponent(path)+"/"+value.target;
+      return link;
+    }
     if (Object.hasOwn(value, "$declaration")) return reference(records.get(value.$declaration), open);
     if (Array.isArray(value)) {
       if (!value.length) return node("span", "None", "empty");

@@ -183,3 +183,64 @@ main > section.example {
 .tree details { padding:0; margin:2px 0 4px; border:0 }
 .tree summary { font:12px/1.6 var(--mono) }
 .tree code { white-space:pre-wrap; font-size:12px }
+
+.outline-files,.outline-view { border:1px solid var(--line); border-radius:14px; overflow:hidden }
+.outline-files a { display:grid; grid-template-columns: minmax(0,1fr) auto auto; align-items:center; gap:16px; padding:14px 18px; text-decoration:none }
+.outline-files a + a { border-top:1px solid var(--line) }
+.outline-files span,.outline-reference { font:13px/1.6 var(--mono) }
+.outline-view { display:grid; grid-template-columns:minmax(210px,35%) minmax(0,1fr) }
+.outline-view > div { min-width:0 }
+.outline-view > div + div { border-left:1px solid var(--line) }
+.outline-view .bar { padding:12px 16px; border-bottom:1px solid var(--line) }
+.outline-items { overflow:auto; position:relative; max-height:60vh; padding:8px }
+.outline-items a { display:flex; align-items:baseline; gap:8px; padding:6px 8px; color:var(--ink); font:13px/1.6 var(--mono); text-decoration:none; border-radius:6px }
+.outline-items a span { color:#81499c }
+.outline-items small { margin-left:auto }
+.outline-items a[aria-current],.outline-items a:hover,.outline-files a:hover { background:#def1e9 }
+.outline-source { max-height:52vh; padding:16px 0; color:var(--ink) }
+.outline-source small { display:inline-block; text-align:right; width:5ch; margin-right:12px; padding-right:10px; user-select:none; border-right:1px solid var(--line) }
+.outline-meta { padding:16px 20px; border-top:1px solid var(--line) }
+.outline-meta code { font-size:13px; color:var(--green) }
+.outline-meta p { font-size:13px; margin-bottom:0 }
+@media (max-width:760px) {
+  .outline-view { grid-template-columns:minmax(0,1fr) }
+  .outline-items { max-height:28vh }
+  .outline-view > div + div { border:0; border-top:1px solid var(--line) }
+}
+
+/* The navigation mode is independent of the selected document. */
+.shell:has(.browser-nav) { grid-template-columns: 294px minmax(0,1fr) }
+aside:has(.browser-nav) { padding:18px 12px }
+.browser-nav { display:block; top:16px; max-height:calc(100vh - 36px); white-space:normal }
+.browser-nav .switch { position:sticky; top:0; z-index:1; margin-bottom:16px }
+.browser-nav .switch button { flex:1; font-size:12px; padding:7px 5px }
+.browser-nav .panel { padding:0 4px }
+.browser-nav .panel > a.api { margin-top:20px; font-size:11px; color:var(--muted) }
+.browser-nav .panel > a:not(.home,.api),.files { font:13px/1.5 var(--mono) }
+.browser-nav .filters { display:grid; grid-template-columns:minmax(0,1fr); gap:6px; margin:10px 0 }
+.browser-nav .filters > * { width:100%; font-size:12px }
+.browser-nav .roots > div { display:grid; gap:0; padding:6px 0 }
+.browser-nav .roots a { padding:3px 8px }
+.browser-nav .roots small { text-align:left; padding-left:8px; overflow-wrap:anywhere }
+.files details { padding:0; margin:0; border:0 }
+.files summary { font:600 13px var(--mono); color:var(--ink) }
+.files summary a { display:inline-block; width:calc(100% - 20px); padding:7px }
+.files details > :not(summary) { margin-left:14px; border-left:1px solid var(--line) }
+.files > a:first-child { font-weight:700; margin-bottom:4px }
+main.reading { width:100%; padding:0 }
+.reading .outline-view { grid-template-columns:minmax(0,1fr) clamp(230px,23vw,370px); border:0; border-radius:0; min-height:calc(100vh - 72px) }
+.reading .bar { gap:12px; min-height:54px; padding:12px 20px; background:var(--paper) }
+.reading h1 { font:600 15px var(--mono); margin:0; letter-spacing:0 }
+.reading .outline-source { font:14px/1.75 var(--mono); max-height:calc(100vh - 128px); padding:18px 0 42vh; tab-size:4 }
+.reading mark { color:inherit; background:#daf2e8; border-radius:2px }
+.reading .invalid { margin:12px }
+.reading .outline-meta { overflow-wrap:anywhere }
+@media (max-width:980px) {
+  .reading .outline-view { grid-template-columns:minmax(0,1fr); min-height:0 }
+  .reading .outline-view > div + div { border-left:0; border-top:1px solid var(--line) }
+  .reading .outline-source { max-height:50vh; padding-bottom:12vh }
+}
+@media (max-width:760px) {
+  .browser-nav { max-height:32vh }
+  aside:has(.browser-nav) { padding:10px }
+}

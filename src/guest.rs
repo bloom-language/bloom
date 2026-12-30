@@ -4,7 +4,7 @@ use std::{collections::BTreeMap, path::PathBuf, sync::Arc};
 use wasmtime::component::HasSelf;
 mod construction;
 
-pub use construction::{View, analyze};
+pub use construction::{View, analyze, outlines};
 use wasmtime::{
     Engine, Store,
     component::{Component, Linker, ResourceTable},
@@ -13,6 +13,7 @@ use wasmtime_wasi::{WasiCtx, WasiCtxView, WasiView};
 
 wasmtime::component::bindgen!({ path: "wit", world: "discovery", imports: { default: trappable }, with: {
     "bloom:flora/construction.source": construction::View,
+    "bloom:flora/construction.outline": construction::outlines::Handle,
 } });
 
 struct State {
@@ -105,6 +106,14 @@ fn load(
                 ..Default::default()
             },
         )?;
+    }
+    for provider in api.flora().call_outline_providers(&mut store, flora)? {
+        let name = api.outline_provider().call_name(&mut store, provider)?;
+        let extensions = api
+            .outline_provider()
+            .call_extensions(&mut store, provider)?;
+        catalog.add_provider(&owner, &name, extensions)?;
+        provider.resource_drop(&mut store)?;
     }
     let kinds = api.flora().call_kinds(&mut store, flora)?;
     flora.resource_drop(&mut store)?;

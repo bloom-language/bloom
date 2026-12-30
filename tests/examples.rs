@@ -441,3 +441,6 @@ fn complete_parse_wins_and_multiple_partial_readings_are_inspectable() -> Result
     );
     Ok(())
 }
+
+#[path = "examples/outlines.rs"]
+mod outlines;

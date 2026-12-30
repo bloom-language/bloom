@@ -2,6 +2,7 @@ use bloom_sdk::*;
 
 export_flora!(Vocabulary {
     name: "core",
+    providers: &[],
     contexts: vec![
         Context {
             name: "requirement-body".into(),

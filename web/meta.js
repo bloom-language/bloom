@@ -1,4 +1,4 @@
-import { example } from "/example.js";
+import { example, selectorText } from "/example.js";
 const main = document.querySelector("main");
 const nav = document.querySelector("nav");
 const escape = s => String(s).replaceAll("&", "&amp;").replaceAll("<", "&lt;")
@@ -50,10 +50,10 @@ function list(title, type, ids) {
   return `<section><h2>${title}</h2><div class="links">${ids.map(id => link(type, id)).join("") || "None"}</div></section>`;
 }
 
-function roots(selectedKind) {
+function roots(selectedKind, container = main) {
   const kindLink = id => id === "error" ? "Error" : link("kind", id);
   const { declarations, roots, diagnostics } = workspace;
-  main.innerHTML = `<div class="eyebrow">Workspace</div><h1>Declarations</h1>
+  container.innerHTML = `${container === main ? '<div class="eyebrow">Workspace</div><h1>Declarations</h1>' : link("workspace","","All declarations")}
     <div class="filters">
       <input type="search" aria-label="Search declarations" placeholder="Search names and files">
       <select aria-label="Flora"><option value="">All flora</option></select>
@@ -63,16 +63,16 @@ function roots(selectedKind) {
     </div>
     ${diagnostics.map(d => `<p class="invalid">${escape(d.file)}:${d.line} · ${escape(d.message)}</p>`).join("")}
     <div class="roots"></div>`;
-  const input = main.querySelector("input");
-  const [flora, file, select] = main.querySelectorAll("select");
+  const input = container.querySelector("input");
+  const [flora, file, select] = container.querySelectorAll("select");
   for (const id of catalog.flora) flora.add(new Option(id,id));
-  for (const path of keys(workspace.files)) file.add(new Option(path,path));
+  for (const path of new Set(roots.map(r=>r.file))) file.add(new Option(path,path));
   for (const kind of keys(catalog.kinds)) {
     select.add(new Option(kind, kind));
   }
   if (selectedKind && Object.hasOwn(catalog.kinds, selectedKind)) select.value = selectedKind;
   function filter() {
-    main.querySelector(".roots").innerHTML = roots.map((root, index) => {
+    container.querySelector(".roots").innerHTML = roots.map((root, index) => {
       const { name, kind } = declarations[root.first];
       if (flora.value && kind.split(".")[0] !== flora.value) return "";
       if (file.value && root.file !== file.value) return "";
@@ -86,21 +86,147 @@ function roots(selectedKind) {
   filter();
 }
 
-function render() {
-  const [, type, key, rule] = location.hash.split("/").map(decodeURIComponent);
+function outlines(provider) {
+  const paths = keys(workspace.outlines).filter(path => !provider || workspace.outlines[path].items[0]?.provider === provider);
+  main.innerHTML = '<div class="eyebrow">Workspace</div><h1>' + escape(provider || "Outlines") + '</h1>' +
+    '<div class="outline-files">' + (paths.map(path => {
+      const {items,error} = workspace.outlines[path];
+      return `<a href="#/outline/${encodeURIComponent(path)}/0"><strong>${escape(path)}</strong>
+        <span>${error ? "Unavailable" : escape(items[0].provider)}</span>
+        <small>${error ? "!" : items.length-1 + " items"}</small></a>`;
+    }).join("") || "No files matched the loaded outline providers.") + '</div>' +
+    '<section><h2>Outline providers</h2>' + keys(catalog.outline_providers).map(key =>
+      `<p>${link("flora",key.split(".")[0],key)} · ${catalog.outline_providers[key].map(ext=>"."+escape(ext)).join(", ") || "Explicit only"}</p>`
+    ).join("") + '</section>';
+}
+
+function fileTree(active, warning) {
+  const tree = new Map();
+  function folder(parts) {
+    let dir = tree;
+    for (const part of parts) {
+      if (!dir.has(part)) dir.set(part, new Map());
+      dir = dir.get(part);
+    }
+    return dir;
+  }
+  for (const path of workspace.directories) folder(path.split("/"));
+  for (const path of keys(workspace.files)) {
+    const parts = path.split("/");
+    const file = parts.pop();
+    folder(parts).set(file, path);
+  }
+  const current = path => path === active ? 'aria-current="page"' : "";
+  function show(dir, prefix) {
+    return [...dir].map(([name,value]) => {
+      const path = prefix + name;
+      return value instanceof Map
+        ? `<details open><summary><a href="#/directory/${encodeURIComponent(path)}" ${current(path)}>${escape(name)}</a></summary>${show(value,path+"/")}</details>`
+        : `<a href="#/outline/${encodeURIComponent(path)}/0" title="${escape(path)}" ${current(path)}>${escape(name)}</a>`;
+    }).join("");
+  }
+  return `${warning ? `<p class="invalid" role="alert">${escape(warning)}</p>` : ""}
+    <div class="files"><a href="#/directory/%2F" ${current("/")}>/</a>${show(tree,"")}</div>
+    <a class="api" href="/api/workspace">Workspace JSON ↗</a>`;
+}
+
+function sidebar(mode, path, warning) {
   const { flora, kinds, contexts } = catalog;
-  const owned = (items, owner) => keys(items).filter(id => id.startsWith(owner + "."));
-  nav.innerHTML = '<a class="home" href="#/">All flora</a>' + flora.map(owner =>
+  const project = () => '<a class="home" href="#/flora">All flora</a>' + flora.map(owner =>
     `<div class="owner">${link("flora", owner)}</div>` +
     owned(kinds,owner).map(id => link("kind", id, id.slice(owner.length+1))).join("") +
     owned(contexts,owner).filter(id => !contexts[id].implicit).map(id => link("context", id)).join("")
   ).join("");
-  if (workspace) nav.querySelector(".home").href = "#/flora";
-  if (workspace) nav.insertAdjacentHTML("afterbegin", '<a class="home" href="#/workspace">Declarations</a>');
+  if (!workspace) {
+    nav.innerHTML = project();
+    return;
+  }
+  nav.className = "browser-nav";
+  nav.innerHTML = `<div class="switch">${["Workspace","Declarations","Project"].map(label =>
+    `<button aria-pressed="${mode===label}">${label}</button>`).join("")}</div><div class="panel"></div>`;
+  const panel = nav.querySelector(".panel");
+  for (const button of nav.querySelectorAll("button")) {
+    button.onclick = () => sidebar(button.textContent, path, warning);
+  }
+  if (mode === "Workspace") panel.innerHTML = fileTree(path, warning);
+  if (mode === "Declarations") roots(null,panel);
+  if (mode === "Project") panel.innerHTML = project() + '<a class="home" href="#/outlines">Outline providers</a>';
+  panel.querySelector("[aria-current]")?.scrollIntoView({block:"nearest"});
+}
+
+function outline(path, selection) {
+  const {items=[],error} = workspace.outlines[path] ?? {};
+  const index = Number(selection || 0);
+  const item = items[index];
+  const source = workspace.files[path];
+  const rows = items.map((n,i) => {
+    const title = n.name?.join("::") || (i===0 ? path.split("/").pop() : "");
+    const ordinal = n.selector.at(-1)?.ordinal;
+    return `<a href="#/outline/${encodeURIComponent(path)}/${i}" style="padding-left:${10+14*n.selector.length}px"
+      ${i===index ? 'aria-current="page"' : ""}><span>${escape(n.kind)}</span>
+      ${escape(title)}${ordinal ? " #"+ordinal : ""}<small>${n.line}</small></a>`;
+  }).join("");
+  const declarations = workspace.roots.flatMap((root,i) => {
+    if (root.file !== path) return [];
+    const decl = workspace.declarations[root.first];
+    return [link("declaration",i,`${decl.name ?? decl.kind} · line ${root.line}`)];
+  }).join("");
+  // WIT offsets count UTF-8 bytes. Split only at validated span boundaries.
+  let html = escape(source);
+  if (item && index !== 0) {
+    const bytes = new TextEncoder().encode(source);
+    const decode = new TextDecoder("utf-8",{ignoreBOM:true});
+    const slice = (a,b) => escape(decode.decode(bytes.subarray(a,b)));
+    html = slice(0,item.start) + slice(item.start,item.end).split("\n").map(line =>
+      "<mark>"+line+"</mark>").join("\n") + slice(item.end);
+  }
+  const lines=html.split("\n").map((line,i)=>'<small>'+(i+1)+'</small>'+line).join("\n");
+  main.className="reading";
+  main.innerHTML = `<div class="outline-view">
+    <div><div class="bar"><h1>${escape(path)}</h1><small>${escape(item?.provider ?? "")}</small></div>
+      <pre class="outline-source">${lines}</pre></div>
+    <div><div class="bar"><h2>Outline</h2><small>Line</small></div>
+      ${error || (!item && index) ? `<p class="invalid">${escape(error || "Unknown outline item")}</p>` : ""}
+      <div class="outline-items">${rows || declarations || "No outline available"}</div>
+      ${item ? `<div class="outline-meta"><h2>Selector</h2><code>${escape(selectorText(item.selector)||"File root")}</code>
+        <details><summary>Hashes and source range</summary>
+          <p>Identity</p><code>${item.identity_hash}</code>
+          <p>Content</p><code>${item.content_hash}</code>
+          <p>UTF-8 bytes</p><code>${item.start}–${item.end}</code>
+        </details></div>` : ""}
+    </div></div>`;
+  main.querySelector(".outline-items [aria-current]")?.scrollIntoView({block:"nearest"});
+  main.querySelector("mark")?.scrollIntoView({block:"center",inline:"nearest"});
+}
+
+const owned = (items, owner) => keys(items).filter(id => id.startsWith(owner + "."));
+
+function render() {
+  let [, type, key, rule] = location.hash.split("/").map(decodeURIComponent);
+  const { flora, kinds, contexts } = catalog;
+  const start = workspace?.start_page;
+  main.className = "";
+  let warning;
+  if (workspace && !type) {
+    type = start.target == null ? "directory" : "outline";
+    key = start.error ? "/" : start.path;
+    rule = start.target;
+    if (start.error) warning = "Cannot open " + start.address + " · " + start.error;
+  }
+  const browsing = type === "directory" || type === "outline";
+  const mode = browsing ? "Workspace"
+    : ["workspace","declaration"].includes(type) ? "Declarations" : "Project";
+  sidebar(mode,browsing ? key : workspace?.roots[key]?.file,warning);
   const heading = (category, title) =>
     `<div class="eyebrow">${category}</div><h1>${escape(title)}</h1>`;
   const parent = key && link("flora", key.split(".")[0]);
-  if (workspace && (!type || type === "workspace")) {
+  if (workspace && type === "outlines") {
+    outlines(key);
+  } else if (workspace && type === "outline" && Object.hasOwn(workspace.files,key)) {
+    outline(key,rule);
+  } else if (workspace && type === "directory") {
+    main.replaceChildren();
+  } else if (workspace && type === "workspace") {
     roots(key);
   } else if (workspace && type === "declaration" && /^\d+$/.test(key) && workspace.roots[key]) {
     const root = workspace.roots[key];
@@ -114,6 +240,7 @@ function render() {
       owners.map(owner => `<article><h2>${link("flora",owner)} <small>↗</small></h2>
         ${list("Declaration kinds","kind",owned(kinds,owner))}
         ${list("Contexts","context",owned(contexts,owner).filter(id => !contexts[id].implicit))}
+        ${owned(catalog.outline_providers,owner).length ? `<section><h2>Outline providers</h2><div>${owned(catalog.outline_providers,owner).map(id=>link("outlines",id)).join(" ")}</div></section>` : ""}
         <details><summary>Implicit contexts</summary>
           ${list("One per kind","context",owned(kinds,owner))}</details></article>`).join("");
   } else if (type === "kind" && Object.hasOwn(kinds,key)) {
@@ -147,7 +274,7 @@ function render() {
     main.innerHTML = 'Unknown vocabulary entry. <a href="#/">Browse all flora</a>';
   }
   document.title = (main.querySelector("h1")?.textContent || "Meta") + " · Bloom";
-  if (!rule) window.scrollTo(0,0);
+  if (!rule || type === "outline") window.scrollTo(0,0);
 }
 
 try {

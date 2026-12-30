@@ -2,7 +2,7 @@
 const { chromium } = require("playwright");
 const { spawn, execFileSync } = require("node:child_process");
 const { once } = require("node:events");
-const { mkdtempSync, readFileSync, writeFileSync, cpSync, rmSync } = require("node:fs");
+const { mkdirSync, mkdtempSync, readFileSync, writeFileSync, cpSync, rmSync } = require("node:fs");
 const { resolve, join } = require("node:path");
 const { tmpdir } = require("node:os");
 const assert = require("node:assert/strict");
@@ -35,6 +35,7 @@ async function inspect(browser, paths, changed) {
       "demo.functions": null,
       "demo.bundle": null,
       "demo.item": null,
+      "demo.outline": null,
       "demo.chart": "demo/src/chart.json",
       "rust.struct": "rust/src/struct.json",
       "mermaid.flowchart": "mermaid/src/flowchart.json",
@@ -266,9 +267,13 @@ async function inspect(browser, paths, changed) {
 
 async function workspaceInspection(browser) {
   const cwd = mkdtempSync(resolve(".workspace-test-"));
-  writeFileSync(join(cwd,"Bloom.toml"), '[flora]\nrust = { path = "../flora/rust" }\nmermaid = { path = "../flora/mermaid" }');
-  const source = "req config {\r\n    ''Save 🌿.''\r\n}\r\n\r\nfn load() {\r\n    flowchart { start --> finish }\r\n}";
+  writeFileSync(join(cwd,"Bloom.toml"), '[flora]\nrust = { path = "../flora/rust" }\nmermaid = { path = "../flora/mermaid" }\ndemo = { path = "../flora/demo" }');
+  const source = "req config {\r\n    ''Save 🌿.''\r\n}\r\n\r\nfn load() {\r\n    flowchart { start --> done }\r\n}";
   writeFileSync(join(cwd,"spec.bloom"),source);
+  writeFileSync(join(cwd,"target.bloom"),"outline storage.rs impl[Config] fn[load]");
+  writeFileSync(join(cwd,"storage.rs"),"// 🌿\nimpl Config {\n    pub fn load() {}\n}");
+  mkdirSync(join(cwd,"docs"));
+  writeFileSync(join(cwd,"docs/guide.md"),"# Guide\n\n```rust\nfn example() {}\n```");
   const binary = join(target,"debug/bloom");
   const server = spawn(binary, ["serve","--port","0"], {cwd,stdio:["ignore","pipe","inherit"],timeout:60000});
   const page = await browser.newPage();
@@ -280,8 +285,37 @@ async function workspaceInspection(browser) {
     assert.deepEqual(api,JSON.parse(execFileSync(binary,["inspect"],{cwd,encoding:"utf8"})));
     await page.goto(url);
     const main = page.locator("main");
-    await main.getByRole("heading",{name:"Declarations"}).waitFor();
-    assert.equal(await main.locator(".roots > div").count(),2);
+    const nav = page.locator("nav");
+    const mode = name => nav.getByRole("button",{name,exact:true}).click();
+    const choose = name => nav.getByRole("link",{name,exact:true}).click();
+    await nav.locator('.files [aria-current]').waitFor();
+    assert.equal(await nav.locator('.files [aria-current]').innerText(),"/");
+    assert.equal(await main.innerText(),"");
+    await choose("storage.rs");
+    await main.locator(".outline-items a").filter({hasText:"load"}).click();
+    await main.locator("mark").waitFor();
+    assert.equal(await main.locator("mark").textContent(),"pub fn load() {}");
+    assert.match(await main.locator(".outline-source").innerText(),/🌿/);
+    await mode("Project");
+    await mode("Workspace");
+    assert.equal(await main.locator("mark").textContent(),"pub fn load() {}");
+    await choose("docs");
+    await main.locator(".outline-source").waitFor({state:"detached"});
+    assert.equal(await main.innerText(),"");
+    await mode("Declarations");
+    assert.equal(await nav.locator(".roots > div").count(),3);
+    await choose("storage.rs");
+    await main.locator(".outline-reference").click();
+    await main.locator(".outline-items [aria-current]").getByText("fn",{exact:true}).waitFor();
+    assert.match(await main.locator(".outline-source").innerText(),/pub fn load/);
+    assert.equal(await main.locator(".outline-meta > code").textContent(),"impl[Config] fn[load]");
+    await main.getByText("Hashes and source range").click();
+    assert.ok((await main.locator(".outline-meta").innerText()).includes(api.outlines["storage.rs"].items[2].content_hash));
+    await choose("guide.md");
+    await main.locator(".outline-items a").filter({hasText:"example"}).click();
+    assert.match(await main.locator(".outline-source").innerText(),/fn example/);
+    await mode("Declarations");
+    await choose("All declarations");
     await main.getByRole("searchbox").fill("load");
     assert.equal(await main.locator(".roots > div").count(),1);
     await main.getByRole("searchbox").fill("");
@@ -304,12 +338,36 @@ async function workspaceInspection(browser) {
     await main.getByRole("button",{name:"Buds",exact:true}).click();
     await main.getByRole("button",{name:/mermaid.flowchart/}).click();
     await main.getByText("Show in syntax",{exact:false}).click();
-    assert.equal(await text.evaluate(t=>t.value.slice(t.selectionStart,t.selectionEnd)),"flowchart { start --> finish }");
+    assert.equal(await text.evaluate(t=>t.value.slice(t.selectionStart,t.selectionEnd)),"flowchart { start --> done }");
     await main.getByRole("link",{name:"rust.function",exact:true}).click();
     await main.getByRole("heading",{name:"Grammar",exact:true}).waitFor();
     await main.getByText("View instances").click();
     await main.getByRole("link",{name:"load",exact:true}).waitFor();
     assert.equal(await main.locator(".roots > div").count(),1);
+    await mode("Project");
+    await choose("rust");
+    await main.getByRole("link",{name:"rust.file"}).click();
+    await main.getByRole("heading",{name:"rust.file"}).waitFor();
+    // Exercise different landing destinations against one immutable snapshot.
+    let start;
+    await page.route("**/api/workspace", route => route.fulfill({json:{...api,start_page:start}}));
+    const reopen = async (target,hash="") => {
+      start=target;
+      await page.goto("about:blank");
+      await page.goto(url+hash);
+      await nav.locator(".files [aria-current]").waitFor();
+    };
+    await reopen({path:"docs",target:null});
+    assert.equal(await nav.locator(".files [aria-current]").innerText(),"docs");
+    assert.equal(await main.innerText(),"");
+    const method={path:"storage.rs",target:2};
+    await reopen(method);
+    assert.equal(await main.locator("mark").textContent(),"pub fn load() {}");
+    await reopen(method,"/#/outline/docs%2Fguide.md/0");
+    assert.match(await main.locator(".outline-source").innerText(),/Guide/);
+    await reopen({address:"missing.rs",error:"Missing file",target:null});
+    assert.match(await nav.getByRole("alert").innerText(),/missing.rs/);
+    assert.equal(await main.innerText(),"");
   } finally {
     server.kill();
     await page.close();

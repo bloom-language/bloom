@@ -7,6 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 pub struct Catalog {
     flora: BTreeSet<String>,
     pub kinds: BTreeMap<String, Kind>,
+    pub outline_providers: BTreeMap<String, BTreeSet<String>>,
     pub contexts: BTreeMap<String, ContextInfo>,
 }
 #[derive(Serialize, Default)]
@@ -46,6 +47,35 @@ impl Catalog {
             "Invalid or duplicate flora: {owner}"
         );
         Ok(())
+    }
+    pub fn add_provider(&mut self, owner: &str, name: &str, extensions: Vec<String>) -> Result<()> {
+        let id = format!("{owner}.{name}");
+        ensure!(
+            identifier(name) && !self.outline_providers.contains_key(&id),
+            "Invalid or duplicate outline provider: {id}"
+        );
+        let mut set = BTreeSet::new();
+        for ext in extensions {
+            ensure!(
+                identifier(&ext) && ext != "bloom" && set.insert(ext.clone()),
+                "Invalid extension {ext} for {id}"
+            );
+            if let Some((other, _)) = self
+                .outline_providers
+                .iter()
+                .find(|(_, tags)| tags.contains(&ext))
+            {
+                anyhow::bail!("Conflicting outline providers for .{ext}: {other}, {id}");
+            }
+        }
+        self.outline_providers.insert(id, set);
+        Ok(())
+    }
+    pub fn provider_for(&self, ext: &str) -> Option<&str> {
+        self.outline_providers
+            .iter()
+            .find(|(_, exts)| exts.contains(ext))
+            .map(|(id, _)| id.as_str())
     }
     pub fn add_context(&mut self, owner: &str, name: &str, context: ContextInfo) -> Result<()> {
         let id = format!("{owner}.{name}");
